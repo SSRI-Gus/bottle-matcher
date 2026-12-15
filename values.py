@@ -16,7 +16,7 @@ NAMES = [
 COORD = {
     "sfx_button": (1158, 20),
     "bgm_button": (1174, 20),
-    "loscore": (160, 54),
+    "loscorebox": (160, 54),
     "Rulebox": (160, 136),
     "title_card": (600, 320),
     "center": (600, 414),

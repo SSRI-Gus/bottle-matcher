@@ -1,8 +1,7 @@
 import pygame
 
-
-import pygame
 import assets
+
 
 def init_audio(game_state=None, bgm_volume: float = 0.5, sfx_volume: float = 0.7) -> bool:
     if not pygame.mixer.get_init():
@@ -14,6 +13,8 @@ def init_audio(game_state=None, bgm_volume: float = 0.5, sfx_volume: float = 0.7
                 game_state.bgm_enabled = False
                 game_state.sfx_on = False
                 game_state.sfx_enabled = False
+                _sync_audio_button(game_state, 4, True)  # 4: sfx
+                _sync_audio_button(game_state, 5, True)  # 5: bgm
             return False
 
     if not assets.audio:
@@ -22,8 +23,10 @@ def init_audio(game_state=None, bgm_volume: float = 0.5, sfx_volume: float = 0.7
     bgm_sound = assets.audio.get("bgm")
     if bgm_sound is not None:
         bgm_sound.set_volume(bgm_volume)
-        if bgm_sound.get_num_channels() == 0:
-            bgm_sound.play(loops=-1)
+        bgm_sound.stop()
+        channel = bgm_sound.play(loops=-1)
+        if game_state is not None:
+            game_state.bgm_channel = channel
 
     for name, sound in assets.audio.items():
         if name != "bgm" and sound is not None:
@@ -43,64 +46,90 @@ def init_audio(game_state=None, bgm_volume: float = 0.5, sfx_volume: float = 0.7
 
 
 def toggle_bgm(game_state) -> bool:
-    current = getattr(game_state, "bgm_on", getattr(game_state, "bgm_enabled", True))
+    current = bool(
+        getattr(game_state, "bgm_on", getattr(game_state, "bgm_enabled", True))
+    )
     enabled = not current
-
     game_state.bgm_on = enabled
     game_state.bgm_enabled = enabled
 
+    target_vol = float(getattr(game_state, "bgm_volume", 0.5)) if enabled else 0.0
+
     bgm_sound = assets.audio.get("bgm")
     if bgm_sound is not None:
+        bgm_sound.set_volume(target_vol)
+
+    bgm_channel = getattr(game_state, "bgm_channel", None)
+    if bgm_channel is not None:
+        bgm_channel.set_volume(target_vol)
+
+    if pygame.mixer.get_init():
         if enabled:
-            bgm_sound.set_volume(getattr(game_state, "bgm_volume", 0.5))
-            if bgm_sound.get_num_channels() == 0:
-                bgm_sound.play(loops=-1)
+            pygame.mixer.music.set_volume(target_vol)
+            pygame.mixer.music.unpause()
         else:
-            bgm_sound.set_volume(0.0)
+            pygame.mixer.music.set_volume(0.0)
+            pygame.mixer.music.pause()
+
+    _sync_audio_button(game_state, 5, enabled)
+    return enabled
+
+
+def toggle_sfx(game_state) -> bool:
+    current = bool(getattr(game_state, "sfx_enabled", getattr(game_state, "sfx_on", True)))
+    enabled = not current
+
+    game_state.sfx_enabled = enabled
+    game_state.sfx_on = enabled
+
+
+    target_volume = float(getattr(game_state, "sfx_volume", 0.7)) if enabled else 0.0
+    for name, sound in assets.audio.items():
+        if name != "bgm" and sound is not None:
+            sound.set_volume(target_volume)
 
     _sync_audio_button(game_state, 4, enabled)
     return enabled
 
 
-def toggle_sfx(game_state) -> bool:
-    current = getattr(game_state, "sfx_enabled", getattr(game_state, "sfx_on", True))
-    enabled = not current
-    game_state.sfx_enabled = enabled
-    game_state.sfx_on = enabled
-
-    target_volume = getattr(game_state, "sfx_volume", 0.7) if enabled else 0.0
-    for name, sound in assets.audio.items():
-        if name != "bgm" and sound is not None:
-            sound.set_volume(target_volume)
-
-    _sync_audio_button(game_state, 5, enabled)
-    return enabled
-
 def _sync_audio_button(game_state, func: int, enabled: bool) -> None:
-    for btn, state in getattr(game_state, "buttons", {}).items():
+    hud_buttons = getattr(game_state, "hud_buttons", {})
+    for btn, state in hud_buttons.items():
         if getattr(btn, "func", None) == func:
-            state[2] = enabled
-            btn.state[2] = enabled
-            btn.image = assets.slice_button(btn.func, state)
-            btn.surf = btn.image
+            anchor = btn.rect.center
+            if isinstance(state, list) and len(state) >= 4:
+                hovered = bool(state[0])
+                state[2] = enabled
+                target_state = [hovered, False, enabled, False]
+                state[:] = target_state
+            else:
+                target_state = [False, False, enabled, False]
+                hud_buttons[btn] = list(target_state)
+
+            btn.state = list(target_state)
+            sliced = assets.slice_button(btn.func, target_state)
+            if sliced is not None:
+                btn.image = sliced
+                btn.surf = sliced
+                btn.rect = btn.image.get_rect(center=anchor)
+            btn.needs_refresh = False
 
 
-def play_sound(game_state, key):
-    if not _sfx_enabled(game_state):
+def is_sfx_enabled(game_state) -> bool:
+    return bool(
+        getattr(game_state, "sfx_enabled", getattr(game_state, "sfx_on", True))
+    )
+
+
+def play_sfx(game_state, key: str) -> None:
+    if not is_sfx_enabled(game_state):
         return
-    sounds = game_state.assets.get("sounds", {}) if isinstance(game_state.assets, dict) else {}
-    sound = sounds.get(key)
+
+    sounds = (
+        game_state.assets.get("audio", {})
+        if hasattr(game_state, "assets") and isinstance(game_state.assets, dict)
+        else {}
+    )
+    sound = sounds.get(key) or assets.audio.get(key)
     if sound is not None:
         sound.play()
-
-
-def play_click(game_state):
-    play_sound(game_state, "click")
-
-
-def play_spin(game_state):
-    play_sound(game_state, "spin")
-
-
-def play_lock(game_state):
-    play_sound(game_state, "lock")

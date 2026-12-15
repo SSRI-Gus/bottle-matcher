@@ -12,10 +12,11 @@ REFERENCE_FPS = 60.0
 
 class GameState:
     def __init__(self, loscore_path=DEFAULT_LOSCORE_PATH, debug_path=DEFAULT_DEBUG_PATH):
+        self.DEBUG = True
         self.loscore_path = Path(loscore_path)
         self.debug_path = Path(debug_path)
         self.running = True
-
+        self.sfx_enabled = True
         self.bgm_on = True
         self.sfx_on = True
         self.scene_id = 1
@@ -23,14 +24,19 @@ class GameState:
         self.hud_buttons = {}
         self.buttons = {}
         self.rules_open = False
+        self.rolldown_open = False
+        self.rolldown_progress = 0.0
         self.rules_width = 0
         self.rules_height = 0
         self.assets = {}
 
         self.hard_timer_sec = 0.0
         self.soft_timer_sec = 0.0
+        self.hard_timer_frames = 0
+        self.soft_timer_frames = 0
         self.load = True
         self.loscore = self.load_loscore()
+        self.low_score = self.loscore
         self.reset()
 
     def reset(self):
@@ -39,14 +45,24 @@ class GameState:
         self.input_locked = False
         self.hard_timer_sec = 0.0
         self.soft_timer_sec = 0.0
+        self.hard_timer_frames = 0
+        self.soft_timer_frames = 0
         self.pointed_card = None
         self.selected_card = None
+        self.pointed_character = None
+        self.selected_character = None
 
         self.deck = entities.Deck()
         self.panel = entities.Panel(self.deck.pairs)
+        self.bottle = entities.Pointer()
+        self.bottle.spinning = False
+        self.bottle.angle = 0.0
 
         card_pool = list(self.deck.deck.values())
         self.current_spinner = random.choice(card_pool) if card_pool else None
+
+    def reset_round(self):
+        self.reset()
 
     def load_loscore(self):
         try:
@@ -82,17 +98,20 @@ class GameState:
 
         if self.loscore is None or compare < self.loscore:
             self.loscore = compare
+            self.low_score = compare
             self.new_record = True
             self.save_loscore()
 
     def _release_selected_card(self):
-        if self.selected_card is not None:
-            if hasattr(self.selected_card, "homex") and hasattr(self.selected_card, "homey"):
-                self.selected_card.posx = self.selected_card.homex
-                self.selected_card.posy = self.selected_card.homey
-            if hasattr(self.selected_card, "_sync_rect"):
-                self.selected_card._sync_rect()
+        selected = self.selected_card or self.selected_character
+        if selected is not None:
+            if hasattr(selected, "homex") and hasattr(selected, "homey"):
+                selected.posx = selected.homex
+                selected.posy = selected.homey
+            if hasattr(selected, "_sync_rect"):
+                selected._sync_rect()
             self.selected_card = None
+            self.selected_character = None
 
     def timer_hard(self, time_key: str):
         frames = values.TIME.get(time_key, 0)

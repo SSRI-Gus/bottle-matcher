@@ -3,13 +3,32 @@ import random
 import pygame
 
 import assets
-import game_state
+import game_state  # noqa: F401
 import values
 
+_USED_PORTRAITS: set = set()
 
+
+def reset_used_portraits() -> None:
+    _USED_PORTRAITS.clear()
+
+
+def pick_unique_portrait(portraits):
+    if not portraits:
+        return None
+    available = [p for p in portraits if p not in _USED_PORTRAITS]
+    if not available:
+        _USED_PORTRAITS.clear()
+        available = list(portraits)
+    picked = random.choice(available)
+    _USED_PORTRAITS.add(picked)
+    return picked
 class Card:
-    def __init__(self, card_id, match_pair, likes_tuple, image=None):
+    def __init__(self, card_id, match_pair, likes_tuple, image=None, portraits=None):
         self.id = card_id
+        pool = portraits if portraits is not None else ([image] if image is not None else [])
+        self.portrait = pick_unique_portrait(pool)
+        self.image = image if image is not None else self.portrait
         if card_id <= 3:
             self.gender = 0
         elif card_id <= 6:
@@ -20,10 +39,10 @@ class Card:
         # 0: female, 1: male
         if self.gender == 0:
             self.name = values.NAMES[random.randint(0, 24)]
-            self.portrait = random.randint(1, 16)
+            self.portrait = pick_unique_portrait(list(range(1, 17)))
         else:
             self.name = values.NAMES[random.randint(25, 49)]
-            self.portrait = random.randint(17, 32)
+            self.portrait = pick_unique_portrait(list(range(17, 33)))
 
         self.homex, self.homey = values.get_coord(f"card{card_id}", (600, 414))
         self.posx = self.homex
@@ -71,6 +90,7 @@ class Card:
 
 class Deck:
     def __init__(self):
+        reset_used_portraits()
         self.deck = {}
         self.pairs, card_data = self.matchmaker()
 
@@ -133,7 +153,7 @@ class Pointer:
         self.posy = self.homey
         self.angle = 0.0
         self.momentum = 0.0
-        self.state = 0                # 0: idle, 1: spinning
+        self.spinning = False                # 0: idle, 1: spinning
 
     def spin(self):
         self.momentum = 360 * 4 + random.randint(1, 360)
@@ -170,8 +190,9 @@ class Button:
     ):
         self.func = func  # 0:Quit, 1:Return, 2:Play, 3:Replay, 4:bgm, 5:sfx, 6:rules
         self.scene = scene_id
-        self.state = [False, False, False, False]  # hover, click, pressed, open
 
+        self.state: list[bool] = [False, False, False, False]
+        self.needs_refresh: bool = False
         self.image: pygame.Surface = (
             surf if surf is not None else assets.slice_button(self.func, self.state)
         )

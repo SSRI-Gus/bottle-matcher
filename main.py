@@ -1,4 +1,4 @@
-from pathlib import Path
+
 
 import pygame
 
@@ -7,9 +7,6 @@ import operations
 import scene
 import sound_event
 from game_state import GameState
-
-import os
-os.environ.setdefault("SDL_AUDIODRIVER", "pulseaudio")
 
 pygame.init()
 try:
@@ -45,7 +42,7 @@ scene.load(1, game_state)
 #sound_event.toggle_bgm(game_state)
 running = True
 
-while running:
+while running and game_state.running:
     dt = clock.tick(60) / 1000.0
     for event in pygame.event.get():
         if event.type == pygame.QUIT:

@@ -1,4 +1,5 @@
 from pathlib import Path
+
 import pygame
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -62,8 +63,11 @@ def create_backdrop(
 def _get_state_column(state: list[bool], func: int) -> int:
     is_hovered, is_clicked, is_pressed, is_open = state
 
-    if func in (4, 5) and is_pressed:
-        return 3
+    if func in (4, 5):
+        if is_pressed:
+            return 2 if is_hovered else 3
+        return 1 if is_hovered else 0
+
     if func == 6 and is_open:
         return 1
     if is_clicked:
@@ -73,10 +77,14 @@ def _get_state_column(state: list[bool], func: int) -> int:
     return 0
 
 
+# Button function IDs:
+# 0: Quit, 1: Return, 2: Play, 3: Replay, 4: sfx, 5: bgm, 6: rules
+
 def _get_sheet_and_row(func: int) -> tuple[pygame.Surface | None, int, int, int]:
     if func < 4:
         return images.get("buttons"), BUTTON_COLS, BUTTON_ROWS, func
-    return images.get("hud_buttons"), HUD_COLS, HUD_ROWS, func - 4
+    hud_row_map = {4: 0, 5: 1}
+    return images.get("hud_buttons"), HUD_COLS, HUD_ROWS, hud_row_map.get(func, 0)
 
 
 def _slice_cell(sheet: pygame.Surface, col: int, row: int, cols: int, rows: int) -> pygame.Surface:
@@ -176,7 +184,7 @@ def preload():
         "hud_buttons": _load_image(ASSETS_DIR / "images" / "bm_hud_buttons.png", (80, 160), (90, 170, 210)),
         "title_card": _load_image(ASSETS_DIR / "images" / "bm_titlecard.png", (80, 160), (90, 170, 210)),
         "panel_overlay": _load_image(ASSETS_DIR / "images" / "bm_panel_overlay.png", (80, 160), (90, 170, 210)),
-        "loscore": _load_image(ASSETS_DIR / "images" / "bm_loscore.png", (80, 160), (90, 170, 210)),
+        "loscorebox": _load_image(ASSETS_DIR / "images" / "bm_loscore.png", (80, 160), (90, 170, 210)),
         "rulebox": _load_image(ASSETS_DIR / "images" / "bm_rulebox.png", (80, 160), (90, 170, 210)),
         "rulebox_long": _load_image(ASSETS_DIR / "images" / "bm_rulebox_long.png", (80, 160), (90, 170, 210)),
     }
