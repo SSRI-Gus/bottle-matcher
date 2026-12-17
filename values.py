@@ -58,6 +58,7 @@ TIME = {
 "comma" : 30,
 "pause": 45,
 "silence": 90,
+"debug": 300,
 }
 
 

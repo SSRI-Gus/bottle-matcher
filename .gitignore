@@ -5,7 +5,12 @@ build/
 dist/
 wheels/
 *.egg-info
-debug.txt
+
 
 # Virtual environments
 .venv
+
+#logger
+debug.txt
+codebase_bundle.txt
+debug.json

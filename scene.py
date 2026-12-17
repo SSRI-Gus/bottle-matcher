@@ -172,12 +172,46 @@ def update(dt: float, game_state) -> None:
         _refresh_button(btn, state)
 
 
+GOLD_COLOR = (255, 220, 90)
+BLUE_COLOR = (90, 175, 255)
+
+
 def active_hilite(screen: pygame.Surface, game_state) -> None:
-    card = getattr(game_state, "selected_character", None) or getattr(
-        game_state, "pointed_character", None
-    )
-    if card is not None and hasattr(card, "rect"):
-        pygame.draw.rect(screen, (255, 220, 90), card.rect.inflate(6, 6), width=3)
+  spinner = getattr(game_state, "current_spinner", None)
+  timer_active = getattr(game_state, "hard_timer_frames", 0) > 0 or (
+      getattr(game_state, "hard_timer_sec", 0.0) > 0.0
+  )
+  pointed = getattr(game_state, "pointed_card", None) if timer_active else None
+  hovered = getattr(game_state, "hovered_card", None)
+  selected = getattr(game_state, "selected_character", None) or getattr(
+      game_state, "selected_card", None
+  )
+
+  gold_cards: list = []
+  blue_cards: list = []
+
+  for card in (hovered, selected):
+    if (
+        card is not None
+        and hasattr(card, "rect")
+        and not any(existing is card for existing in gold_cards)
+    ):
+      gold_cards.append(card)
+
+  for card in (spinner, pointed):
+    if (
+        card is not None
+        and hasattr(card, "rect")
+        and not any(existing is card for existing in gold_cards)
+        and not any(existing is card for existing in blue_cards)
+    ):
+      blue_cards.append(card)
+
+  for card in blue_cards:
+    pygame.draw.rect(screen, BLUE_COLOR, card.rect.inflate(6, 6), width=3)
+
+  for card in gold_cards:
+    pygame.draw.rect(screen, GOLD_COLOR, card.rect.inflate(6, 6), width=3)
 
 
 def pointer_spinner(screen: pygame.Surface, game_state) -> None:
@@ -218,19 +252,25 @@ def panel_slots_draw(screen: pygame.Surface, game_state) -> None:
     slot_h = 72
     step_x = 78
 
-    states = getattr(panel, "states", [0] * len(slots))
+    slot_surf = pygame.Surface((slot_w, slot_h), pygame.SRCALPHA)
+    pygame.draw.rect(
+        slot_surf,
+        (35, 42, 58, 136),
+        slot_surf.get_rect(),
+        border_radius=6,
+    )
+
     for r_idx, row in enumerate(slots):
         if not isinstance(row, list):
             continue
         base_x, base_y = values.get_coord(f"panel{r_idx + 1}", (200 + r_idx * 266, 75))
-        row_state = states[r_idx] if r_idx < len(states) else 0
-        border_color = (120, 220, 140) if row_state == 2 else (130, 145, 175)
         for c_idx, _cell in enumerate(row):
             offset_x = int(round((c_idx - 0.5) * step_x))  # noqa: RUF046
-            rect = pygame.Rect(0, 0, slot_w, slot_h)
-            rect.center = (int(round(base_x)) + offset_x, int(round(base_y)))  # noqa: RUF046
-            pygame.draw.rect(screen, (35, 42, 58), rect, border_radius=6)
-            pygame.draw.rect(screen, border_color, rect, width=2, border_radius=6)
+            rect = slot_surf.get_rect(
+                center=(int(round(base_x)) + offset_x, int(round(base_y)))  # noqa: RUF046
+            )
+            screen.blit(slot_surf, rect)
+
 
 
 def cards_draw(screen: pygame.Surface, game_state) -> None:
@@ -283,7 +323,7 @@ def draw(screen: pygame.Surface, game_state) -> None:
             screen.blit(title_card, title_rect)
 
         box_surf = getattr(game_state, "loscore_surf", None) or assets.images.get(
-            "lowscorebox"
+            "loscorebox"
         )
         loscore_coord = values.get_coord("loscore", (160, 54))
         loscore_rect = getattr(game_state, "loscore_rect", None)
@@ -303,10 +343,14 @@ def draw(screen: pygame.Surface, game_state) -> None:
         draw_text(screen, f"{loscore_val}", text_pos, font=assets.fonts.get("ui"))
 
     elif game_state.scene_id == 2:
+            splash_surf = assets.images.get("splash")
+            splash_rect = assets.anchors.get("splash")
             panel_surf = assets.images.get("panel_overlay")
             panel_rect = assets.anchors.get("panel_overlay")
             if panel_surf is not None and panel_rect is not None:
                 screen.blit(panel_surf, panel_rect)
+            if splash_surf is not None and splash_rect is not None:
+                screen.blit(splash_surf, splash_rect)
             panel_slots_draw(screen, game_state)
             cards_draw(screen, game_state)
             pointer_spinner(screen, game_state)
@@ -317,10 +361,13 @@ def draw(screen: pygame.Surface, game_state) -> None:
                 values.get_coord("tally", (600, 695)),
                 font=assets.fonts.get("ui"),
             )
+
+            ### DEBUG ###
             if getattr(game_state, "debug", False):
-                        muck_rect = pygame.Rect(16, 16, 110, 36)
-                        pygame.draw.rect(screen, (180, 60, 60), muck_rect, border_radius=6)
-                        draw_text(screen, "WIN -> 3", muck_rect.center)
+                debug.debug_panel_solutions(screen, game_state)
+                muck_rect = pygame.Rect(16, 16, 110, 36)
+                pygame.draw.rect(screen, (180, 60, 60), muck_rect, border_radius=6)
+                draw_text(screen, "WIN -> 3", muck_rect.center)
             # debug.debug_scene2_draw(game_state)
 
     elif game_state.scene_id == 3:

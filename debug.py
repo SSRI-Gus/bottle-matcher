@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import scene
+import values
 
 
 def debug_card_init(game_state, card) -> None:
@@ -82,6 +83,7 @@ def _call_win(game_state):
     scene.load(win_scene_id, game_state)
 
 import pygame
+
 import scene
 
 
@@ -128,3 +130,25 @@ class MuckWinButton:
         font = pygame.font.SysFont(None, 22)
         label = font.render("MUCK WIN", True, (255, 255, 255))
         screen.blit(label, label.get_rect(center=self.rect.center))
+
+def debug_panel_solutions(screen: pygame.Surface, game_state) -> None:
+    if not is_debug(game_state) or getattr(game_state, "scene_id", None) != 2:
+        return
+
+    panel = getattr(game_state, "panel", None)
+    solve = getattr(panel, "solve", None)
+    if not isinstance(solve, list):
+        return
+
+    font = pygame.font.SysFont(None, 22)
+
+    for idx, pair in enumerate(solve[:4]):
+        base_x, base_y = values.get_coord(f"panel{idx + 1}", (200 + idx * 266, 75))
+        if isinstance(pair, (tuple, list)):
+            label = " ".join(str(x) for x in pair)
+        else:
+            label = str(pair)
+
+        surf = font.render(label, True, (255, 235, 130))
+        rect = surf.get_rect(center=(int(round(base_x)), int(round(base_y)) - 54))  # noqa: RUF046
+        screen.blit(surf, rect)

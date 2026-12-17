@@ -49,6 +49,7 @@ class GameState:
         self.soft_timer_frames = 0
         self.pointed_card = None
         self.selected_card = None
+        self.hovered_card = None
         self.pointed_character = None
         self.selected_character = None
 
