@@ -1,5 +1,3 @@
-
-
 import pygame
 
 import assets
@@ -15,38 +13,20 @@ except pygame.error:
     print("Warning: No audio device available; running with audio disabled.")
 
 screen = pygame.display.set_mode((1200, 780))
-assets.preload()
-
-backdrop = assets.create_backdrop(size=screen.get_size())
-
-clock = pygame.time.Clock()
-
-
-
-
-# Initialize audio, centralized state, assets, and initial title scene (1)
-
 game_state = GameState()
+game_state.assets = assets.preload()
 sound_event.init_audio(game_state)
 
-print("Mixer init:", pygame.mixer.get_init())
-bgm = assets.audio.get("bgm")
-print("BGM sound:", bgm, "channels:", bgm.get_num_channels() if bgm else None, "vol:", bgm.get_volume() if bgm else None)
+backdrop = assets.create_backdrop(size=screen.get_size())
+clock = pygame.time.Clock()
 
-game_state.assets = assets.preload()
-buttons = [
-    scene._make_button(5, "sfx_btn", (600, 420), scene_id=1),
-    scene._make_button(4, "bgm_btn", (1100, 50), scene_id=1),
-]
 scene.load(1, game_state)
-#sound_event.toggle_bgm(game_state)
-running = True
 
-while running and game_state.running:
+while game_state.running:
     dt = clock.tick(60) / 1000.0
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
-            running = False
+            game_state.running = False
         elif not game_state.input_locked and event.type in (
             pygame.MOUSEBUTTONDOWN,
             pygame.MOUSEBUTTONUP,

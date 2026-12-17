@@ -23,46 +23,51 @@ def pick_unique_portrait(portraits):
     picked = random.choice(available)
     _USED_PORTRAITS.add(picked)
     return picked
+
+
+
+
 class Card:
     def __init__(self, card_id, match_pair, likes_tuple, image=None, portraits=None):
-        self.id = card_id
-        pool = portraits if portraits is not None else ([image] if image is not None else [])
-        self.portrait = pick_unique_portrait(pool)
-        self.image = image if image is not None else self.portrait
-        if card_id <= 3:
-            self.gender = 0
-        elif card_id <= 6:
-            self.gender = 1
-        else:
-            self.gender = random.choice([0, 1])
+            self.id = card_id
 
-        # 0: female, 1: male
-        if self.gender == 0:
-            self.name = values.NAMES[random.randint(0, 24)]
-            self.portrait = pick_unique_portrait(list(range(1, 17)))
-        else:
-            self.name = values.NAMES[random.randint(25, 49)]
-            self.portrait = pick_unique_portrait(list(range(17, 33)))
+            if card_id <= 3:
+                self.gender = 0
+            elif card_id <= 6:
+                self.gender = 1
+            else:
+                self.gender = random.choice([0, 1])
 
-        self.homex, self.homey = values.get_coord(f"card{card_id}", (600, 414))
-        self.posx = self.homex
-        self.posy = self.homey
+            # 0: female, 1: male
+            if self.gender == 0:
+                self.name = values.NAMES[random.randint(0, 24)]
+                picked = pick_unique_portrait(list(range(1, 17)))
+            else:
+                self.name = values.NAMES[random.randint(25, 49)]
+                picked = pick_unique_portrait(list(range(17, 33)))
 
-        self.surf: pygame.Surface = assets.slice_portrait(self.portrait)
-        self.image = image if image is not None else self.surf
-        self.rect: pygame.Rect = self.surf.get_rect(center=(self.posx, self.posy))
+            self.portrait: int = picked if isinstance(picked, int) else 1
 
-        self.likes = likes_tuple      # tuple of 3 distinct card IDs (excluding self.id)
-        self.match = match_pair       # sorted tuple (smaller_id, larger_id)
+            self.homex, self.homey = values.get_coord(f"card{card_id}", (600, 414))
+            self.posx = self.homex
+            self.posy = self.homey
 
-        # Flags
-        self.locked = False
-        self.selected = False
+            self.surf: pygame.Surface = assets.slice_portrait(self.portrait)
+            self.image: pygame.Surface = image if isinstance(image, pygame.Surface) else self.surf
+            self.rect: pygame.Rect = self.surf.get_rect(center=(self.posx, self.posy))
+
+            self.likes = likes_tuple  # tuple of 3 distinct card IDs (excluding self.id)
+            self.match = match_pair  # sorted tuple (smaller_id, larger_id)
+
+            # Flags
+            self.locked = False
+            self.selected = False
+            # debug.debug_card_init(game_state, self)
 
 
-
-    def _sync_rect(self):
-        self.rect.center = (self.posx, self.posy)
+    def _sync_rect(self) -> None:
+            if self.rect is not None:
+                self.rect.center = (int(round(self.posx)), int(round(self.posy)))  # noqa: RUF046
 
     def update_pos(self, mx, my):
         if not self.locked:
@@ -146,26 +151,26 @@ class Panel:
         return all(state == 2 for state in self.states)
 
 
+
 class Pointer:
     def __init__(self):
-        self.homex, self.homey = values.get_coord("center", (600, 414))
-        self.posx = self.homex
-        self.posy = self.homey
-        self.angle = 0.0
-        self.momentum = 0.0
-        self.spinning = False                # 0: idle, 1: spinning
-
-    def spin(self):
-        self.momentum = 360 * 4 + random.randint(1, 360)
-        self.state = 1
-
-    def update(self, deck_cards):
-        if self.momentum > 0:
-            self.angle = (self.angle + self.momentum / 100.0) % 360
-            self.momentum = max(0.0, self.momentum - 6.0)
-        else:
+            self.homex, self.homey = values.get_coord("center", (600, 414))
+            self.posx = self.homex
+            self.posy = self.homey
+            self.angle = 0.0
+            self.momentum = 0.0
+            self.spin_speed = 0.0
+            self.spin_remaining = 0.0
+            self.spinning = False
             self.state = 0
-            self.snap_slip(deck_cards)
+            self.surf = assets.images.get("pointer")
+            self.image = self.surf
+            if self.surf is not None:
+                self.rect = self.surf.get_rect(center=(int(round(self.posx)), int(round(self.posy))))  # noqa: RUF046
+            else:
+                self.rect = pygame.Rect(0, 0, 48, 48)
+                self.rect.center = (int(round(self.posx)), int(round(self.posy)))  # noqa: RUF046
+
 
     def snap_slip(self, deck_cards):
         sector = int((self.angle % 360) // 45)  # 0..7

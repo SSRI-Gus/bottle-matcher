@@ -17,7 +17,7 @@ RULEBOX_ROWS = 2  # Row 0 (visual row 1): idle, Row 1 (visual row 2): hovered
 images: dict[str, pygame.Surface] = {}
 fonts: dict[str, pygame.font.Font] = {}
 audio: dict[str, pygame.mixer.Sound | None] = {}
-
+anchors: dict[str, pygame.Rect] = {}
 
 def _resolve_asset_path(image_path: str | Path) -> Path:
     path = Path(image_path)
@@ -56,6 +56,44 @@ def create_backdrop(
     backdrop.fill(fallback_color)
     return backdrop
 
+import pygame
+import values
+
+
+#### STATIC RECTR POSITIONING #####
+
+
+def _anchor_image(
+    key: str,
+    coord_key: str,
+    fallback: tuple[int, int] = (600, 414),
+    mode: str = "center",
+) -> pygame.Rect:
+    surf = images[key]
+    pos = values.get_coord(coord_key, fallback)
+    rect = surf.get_rect()
+    setattr(rect, mode, pos)
+    anchors[key] = rect
+    return rect
+
+
+def _build_static_anchors(fallback: tuple[int, int] = (600, 414)) -> dict[str, pygame.Rect]:
+    anchors.clear()
+    # Map asset image keys to coordinate keys in values
+    static_map: dict[str, str] = {
+        "splash": "center",
+        "panel_overlay": "panels",
+    }
+    for img_key, coord_key in static_map.items():
+        if img_key in images:
+            _anchor_image(img_key, coord_key, fallback=fallback, mode="center")
+    return anchors
+
+
+
+
+
+########## SLICE SPRITES ################
 # Button function IDs:
 # 0: Quit, 1: Return, 2: Play, 3: Replay, 4: bgm, 5: sfx, 6: rules
 
@@ -130,7 +168,7 @@ def slice_portrait(portrait: int) -> pygame.Surface:
 
     sheet = images.get("portraits")
     if sheet is None:
-        surf = pygame.Surface((80, 160), pygame.SRCALPHA)
+        surf = pygame.Surface((64, 64), pygame.SRCALPHA)
         surf.fill((90, 170, 210))
         return surf
 
@@ -188,6 +226,7 @@ def preload():
         "rulebox": _load_image(ASSETS_DIR / "images" / "bm_rulebox.png", (80, 160), (90, 170, 210)),
         "rulebox_long": _load_image(ASSETS_DIR / "images" / "bm_rulebox_long.png", (80, 160), (90, 170, 210)),
     }
+    _build_static_anchors()
 
     fonts = {
         "ui": _load_font(ASSETS_DIR / "fonts" / "FunBlob.ttf", 28),

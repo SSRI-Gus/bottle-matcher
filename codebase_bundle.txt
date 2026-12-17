@@ -1,0 +1,1977 @@
+# ===== assets.py =====
+from pathlib import Path
+
+import pygame
+
+BASE_DIR = Path(__file__).resolve().parent
+ASSETS_DIR = BASE_DIR / "assets"
+PORTRAIT_COLS = 9        # Total columns on bm_32singles.png (col 8 is unused)
+PORTRAIT_ACTIVE_COLS = 8 # Columns 0..7 hold IDs 1..32
+PORTRAIT_ROWS = 4        # 4 rows x 8 portraits = 32 portraits
+BUTTON_COLS = 3
+BUTTON_ROWS = 4       # Rows 0..3 for func 0..3
+HUD_COLS = 4
+HUD_ROWS = 2          # Rows 0..2 for func 4..6
+RULEBOX_COLS = 1
+RULEBOX_ROWS = 2  # Row 0 (visual row 1): idle, Row 1 (visual row 2): hovered
+
+images: dict[str, pygame.Surface] = {}
+fonts: dict[str, pygame.font.Font] = {}
+audio: dict[str, pygame.mixer.Sound | None] = {}
+anchors: dict[str, pygame.Rect] = {}
+
+def _resolve_asset_path(image_path: str | Path) -> Path:
+    path = Path(image_path)
+    if path.is_absolute() or path.exists():
+        return path
+    return ASSETS_DIR / path
+
+
+def create_backdrop(
+    image_path: str | Path | None = "images/bm_backdrop.png",
+    size: tuple[int, int] = (1200, 780),
+    fallback_color: tuple[int, int, int] = (30, 35, 45),
+) -> pygame.Surface:
+    if image_path is None and "backdrop" in images:
+        base_img = images["backdrop"]
+    elif image_path is not None:
+        resolved = _resolve_asset_path(image_path)
+        if resolved.exists():
+            img = pygame.image.load(str(resolved))
+            base_img = img.convert() if pygame.display.get_surface() else img
+        elif "backdrop" in images:
+            base_img = images["backdrop"]
+        else:
+            base_img = None
+    else:
+        base_img = None
+
+    if base_img is not None:
+        if base_img.get_size() != size:
+            return pygame.transform.smoothscale(base_img, size)
+        return base_img.copy()
+
+    backdrop = pygame.Surface(size)
+    if pygame.display.get_surface():
+        backdrop = backdrop.convert()
+    backdrop.fill(fallback_color)
+    return backdrop
+
+import pygame
+import values
+
+
+#### STATIC RECTR POSITIONING #####
+
+
+def _anchor_image(
+    key: str,
+    coord_key: str,
+    fallback: tuple[int, int] = (600, 414),
+    mode: str = "center",
+) -> pygame.Rect:
+    surf = images[key]
+    pos = values.get_coord(coord_key, fallback)
+    rect = surf.get_rect()
+    setattr(rect, mode, pos)
+    anchors[key] = rect
+    return rect
+
+
+def _build_static_anchors(fallback: tuple[int, int] = (600, 414)) -> dict[str, pygame.Rect]:
+    anchors.clear()
+    # Map asset image keys to coordinate keys in values
+    static_map: dict[str, str] = {
+        "splash": "center",
+        "panel_overlay": "panels",
+    }
+    for img_key, coord_key in static_map.items():
+        if img_key in images:
+            _anchor_image(img_key, coord_key, fallback=fallback, mode="center")
+    return anchors
+
+
+
+
+
+########## SLICE SPRITES ################
+# Button function IDs:
+# 0: Quit, 1: Return, 2: Play, 3: Replay, 4: bgm, 5: sfx, 6: rules
+
+
+def _get_state_column(state: list[bool], func: int) -> int:
+    is_hovered, is_clicked, is_pressed, is_open = state
+
+    if func in (4, 5):
+        if is_pressed:
+            return 2 if is_hovered else 3
+        return 1 if is_hovered else 0
+
+    if func == 6 and is_open:
+        return 1
+    if is_clicked:
+        return 2
+    if is_hovered:
+        return 1
+    return 0
+
+
+# Button function IDs:
+# 0: Quit, 1: Return, 2: Play, 3: Replay, 4: sfx, 5: bgm, 6: rules
+
+def _get_sheet_and_row(func: int) -> tuple[pygame.Surface | None, int, int, int]:
+    if func < 4:
+        return images.get("buttons"), BUTTON_COLS, BUTTON_ROWS, func
+    hud_row_map = {4: 0, 5: 1}
+    return images.get("hud_buttons"), HUD_COLS, HUD_ROWS, hud_row_map.get(func, 0)
+
+
+def _slice_cell(sheet: pygame.Surface, col: int, row: int, cols: int, rows: int) -> pygame.Surface:
+    cell_w = sheet.get_width() // cols
+    cell_h = sheet.get_height() // rows
+
+    row = min(max(row, 0), rows - 1)
+    col = min(max(col, 0), cols - 1)
+
+    rect = pygame.Rect(col * cell_w, row * cell_h, cell_w, cell_h)
+    return sheet.subsurface(rect).copy()
+
+
+def slice_button(func: int, state: list[bool]) -> pygame.Surface:
+
+
+    if func == 6:
+        is_hovered, is_clicked, _is_pressed, is_open = state
+        if is_clicked or is_open:
+            long_surf = images.get("rulebox_long")
+            if long_surf is not None:
+                return long_surf.copy()
+
+        rulebox_sheet = images.get("rulebox")
+        if rulebox_sheet is not None:
+            row = 1 if is_hovered else 0
+            return _slice_cell(rulebox_sheet, col=0, row=row, cols=RULEBOX_COLS, rows=RULEBOX_ROWS)
+
+    sheet, cols, rows, row = _get_sheet_and_row(func)
+    col = _get_state_column(state, func)
+
+    if sheet is None:
+        surf = pygame.Surface((120, 48), pygame.SRCALPHA)
+        surf.fill((80, 90, 110))
+        return surf
+
+    return _slice_cell(sheet, col, row, cols, rows)
+
+
+def slice_portrait(portrait: int) -> pygame.Surface:
+    if not 1 <= portrait <= 32:
+        raise ValueError(f"portrait_id must be between 1 and 32, got {portrait}")
+
+    sheet = images.get("portraits")
+    if sheet is None:
+        surf = pygame.Surface((64, 64), pygame.SRCALPHA)
+        surf.fill((90, 170, 210))
+        return surf
+
+    idx = portrait - 1
+    row = idx // PORTRAIT_ACTIVE_COLS  # 0..3
+    col = idx % PORTRAIT_ACTIVE_COLS   # 0..7 (never reaches unused col 8)
+
+    return _slice_cell(sheet, col, row, PORTRAIT_COLS, PORTRAIT_ROWS)
+
+def cards_draw(screen: pygame.Surface, card) -> None:
+    screen.blit(card.surf, card.rect)
+
+
+
+
+
+
+
+def _load_image(path, fallback_size=(100, 140), fallback_color=(60, 70, 90)):
+    if path.exists():
+        img = pygame.image.load(str(path))
+        return img.convert_alpha() if pygame.display.get_surface() else img
+    surf = pygame.Surface(fallback_size, pygame.SRCALPHA)
+    surf.fill(fallback_color)
+    return surf
+
+
+def _load_font(path, size):
+    if path.exists():
+        return pygame.font.Font(str(path), size)
+    return pygame.font.SysFont(None, size)
+
+
+def _load_sound(path):
+    if path.exists() and pygame.mixer.get_init():
+        return pygame.mixer.Sound(str(path))
+    return None
+
+
+def preload():
+    global images, fonts, audio
+
+    images = {
+        "splash": _load_image(ASSETS_DIR / "images" / "bm_splash.png", (800, 600), (25, 30, 45)),
+        "backdrop": _load_image(ASSETS_DIR / "images" / "bm_backdrop.png", (1200, 780), (45, 55, 80)),
+        "pointer": _load_image(ASSETS_DIR / "images" / "bm_pointer.png", (80, 160), (90, 170, 210)),
+        "portraits": _load_image(ASSETS_DIR / "images" / "bm_32singles.png", (80, 160), (90, 170, 210)),
+        "icons": _load_image(ASSETS_DIR / "images" / "bm_icon_heart.png", (80, 160), (90, 170, 210)),
+        "lips": _load_image(ASSETS_DIR / "images" / "bm_icon_lips.png", (80, 160), (90, 170, 210)),
+        "buttons": _load_image(ASSETS_DIR / "images" / "bm_buttons.png", (80, 160), (90, 170, 210)),
+        "hud_buttons": _load_image(ASSETS_DIR / "images" / "bm_hud_buttons.png", (80, 160), (90, 170, 210)),
+        "title_card": _load_image(ASSETS_DIR / "images" / "bm_titlecard.png", (80, 160), (90, 170, 210)),
+        "panel_overlay": _load_image(ASSETS_DIR / "images" / "bm_panel_overlay.png", (80, 160), (90, 170, 210)),
+        "loscorebox": _load_image(ASSETS_DIR / "images" / "bm_loscore.png", (80, 160), (90, 170, 210)),
+        "rulebox": _load_image(ASSETS_DIR / "images" / "bm_rulebox.png", (80, 160), (90, 170, 210)),
+        "rulebox_long": _load_image(ASSETS_DIR / "images" / "bm_rulebox_long.png", (80, 160), (90, 170, 210)),
+    }
+    _build_static_anchors()
+
+    fonts = {
+        "ui": _load_font(ASSETS_DIR / "fonts" / "FunBlob.ttf", 28),
+        "gametext": _load_font(ASSETS_DIR / "fonts" / "Audex-Regular.ttf", 28),
+    }
+
+    audio = {
+        "bgm": _load_sound(ASSETS_DIR / "audio" / "bm_bgm.mp3"),
+        "click": _load_sound(ASSETS_DIR / "audio" / "click.ogg"),
+        "badkiss": _load_sound(ASSETS_DIR / "audio" / "bm_badkiss.ogg"),
+        "card": _load_sound(ASSETS_DIR / "audio" / "bm_card.ogg"),
+        "goodkiss": _load_sound(ASSETS_DIR / "audio" / "bm_goodkiss.ogg"),
+        "match": _load_sound(ASSETS_DIR / "audio" / "bm_match.ogg"),
+        "pointer": _load_sound(ASSETS_DIR / "audio" / "bm_pointer.ogg"),
+        "scene": _load_sound(ASSETS_DIR / "audio" / "bm_scene.ogg"),
+        "snapback": _load_sound(ASSETS_DIR / "audio" / "bm_snapback.ogg"),
+        "win": _load_sound(ASSETS_DIR / "audio" / "bm_win.ogg"),
+        "wrongmatch": _load_sound(ASSETS_DIR / "audio" / "bm_wrongmatch.ogg"),
+    }
+
+    return {
+        "images": images,
+        "fonts": fonts,
+        "audio": audio,
+    }
+
+
+# ===== debug.py =====
+# ===== debug.py =====
+from pathlib import Path
+
+import scene
+
+
+def debug_card_init(game_state, card) -> None:
+    if not is_debug(game_state):
+        return
+
+    print(f"[DEBUG] Card {card.id}: portrait={card.portrait}, gender={card.gender}, name={card.name}")
+
+
+def debug_scene2_pointer(game_state) -> None:
+    if not is_debug(game_state):
+        return
+
+    print(f"[DEBUG] Scene 2 pointer initialized: {game_state.pointer}")
+
+def is_debug(game_state) -> bool:
+    return bool(getattr(game_state, "debug", False))
+
+
+def debug_log(game_state, message: str) -> None:
+    if not is_debug(game_state):
+        return
+
+    print(f"[DEBUG] {message}")
+
+def debug_scene2_draw(game_state) -> None:
+    if not is_debug(game_state):
+        return
+
+    print(f"[DEBUG] Scene 2 draw: tally={getattr(game_state, 'tally', 0)}, pointer={getattr(game_state, 'pointer', None)}")
+
+
+def debug_dump_state(game_state, output_path: str | Path | None = None) -> None:
+    if not is_debug(game_state):
+        return
+    if hasattr(game_state, "dump_state"):
+        game_state.dump_state(output_path)
+
+
+def debug_win_round(game_state) -> None:
+    if not is_debug(game_state):
+        return
+    _call_win(game_state)
+
+
+
+def _call_dump(game_state):
+    if not getattr(game_state, "debug", False):
+        return
+    dump_fn = getattr(game_state, "dump_state", None)
+    if callable(dump_fn):
+        dump_fn()
+
+
+def _call_win(game_state):
+    if not getattr(game_state, "debug", False):
+        return
+
+    panel = getattr(game_state, "panel", None)
+    if panel is not None:
+        panel.states = [2, 2, 2, 2]
+        if hasattr(panel, "slots") and hasattr(panel, "solve"):
+            deck_cards = getattr(getattr(game_state, "deck", None), "deck", {})
+            for idx, pair in enumerate(panel.solve[:4]):
+                if idx < len(panel.slots) and isinstance(panel.slots[idx], list):
+                    a_id, b_id = pair
+                    if len(panel.slots[idx]) >= 2:
+                        card_a = deck_cards.get(a_id, panel.slots[idx][0])
+                        card_b = deck_cards.get(b_id, panel.slots[idx][1])
+                        panel.slots[idx][0] = card_a
+                        panel.slots[idx][1] = card_b
+                        for c in (card_a, card_b):
+                            if c is not None and hasattr(c, "locked"):
+                                c.locked = True
+
+    win_scene_id = 3
+    game_state.scene_id = win_scene_id
+    scene.load(win_scene_id, game_state)
+
+import pygame
+import scene
+
+
+class MuckWinButton:
+    """Self-contained debug-only button in top-left of Scene 2 that calls _call_win."""
+
+    def __init__(self, rect: pygame.Rect | None = None):
+        self.rect = rect if rect is not None else pygame.Rect(16, 16, 116, 36)
+        self.hovered = False
+        self.pressed = False
+
+    def handle_event(self, event: pygame.event.Event, game_state) -> bool:
+        if not is_debug(game_state) or getattr(game_state, "scene_id", None) != 2:
+            return False
+
+        if event.type == pygame.MOUSEMOTION:
+            self.hovered = self.rect.collidepoint(event.pos)
+            return False
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self.rect.collidepoint(event.pos):
+                self.pressed = True
+                return True
+            return False
+
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            was_pressed = self.pressed
+            self.pressed = False
+            self.hovered = self.rect.collidepoint(event.pos)
+            if was_pressed and self.hovered:
+                _call_win(game_state)
+                return True
+
+        return False
+
+    def draw(self, screen: pygame.Surface, game_state) -> None:
+        if not is_debug(game_state) or getattr(game_state, "scene_id", None) != 2:
+            return
+
+        bg = (195, 75, 55) if self.pressed else ((225, 110, 65) if self.hovered else (150, 55, 45))
+        pygame.draw.rect(screen, bg, self.rect, border_radius=6)
+        pygame.draw.rect(screen, (255, 225, 140), self.rect, width=2, border_radius=6)
+
+        font = pygame.font.SysFont(None, 22)
+        label = font.render("MUCK WIN", True, (255, 255, 255))
+        screen.blit(label, label.get_rect(center=self.rect.center))
+
+
+# ===== entities.py =====
+import random
+
+import pygame
+
+import assets
+import game_state  # noqa: F401
+import values
+
+_USED_PORTRAITS: set = set()
+
+
+def reset_used_portraits() -> None:
+    _USED_PORTRAITS.clear()
+
+
+def pick_unique_portrait(portraits):
+    if not portraits:
+        return None
+    available = [p for p in portraits if p not in _USED_PORTRAITS]
+    if not available:
+        _USED_PORTRAITS.clear()
+        available = list(portraits)
+    picked = random.choice(available)
+    _USED_PORTRAITS.add(picked)
+    return picked
+
+
+
+
+class Card:
+    def __init__(self, card_id, match_pair, likes_tuple, image=None, portraits=None):
+            self.id = card_id
+
+            if card_id <= 3:
+                self.gender = 0
+            elif card_id <= 6:
+                self.gender = 1
+            else:
+                self.gender = random.choice([0, 1])
+
+            # 0: female, 1: male
+            if self.gender == 0:
+                self.name = values.NAMES[random.randint(0, 24)]
+                picked = pick_unique_portrait(list(range(1, 17)))
+            else:
+                self.name = values.NAMES[random.randint(25, 49)]
+                picked = pick_unique_portrait(list(range(17, 33)))
+
+            self.portrait: int = picked if isinstance(picked, int) else 1
+
+            self.homex, self.homey = values.get_coord(f"card{card_id}", (600, 414))
+            self.posx = self.homex
+            self.posy = self.homey
+
+            self.surf: pygame.Surface = assets.slice_portrait(self.portrait)
+            self.image: pygame.Surface = image if isinstance(image, pygame.Surface) else self.surf
+            self.rect: pygame.Rect = self.surf.get_rect(center=(self.posx, self.posy))
+
+            self.likes = likes_tuple  # tuple of 3 distinct card IDs (excluding self.id)
+            self.match = match_pair  # sorted tuple (smaller_id, larger_id)
+
+            # Flags
+            self.locked = False
+            self.selected = False
+            # debug.debug_card_init(game_state, self)
+
+
+    def _sync_rect(self) -> None:
+            if self.rect is not None:
+                self.rect.center = (int(round(self.posx)), int(round(self.posy)))  # noqa: RUF046
+
+    def update_pos(self, mx, my):
+        if not self.locked:
+            self.posx = mx
+            self.posy = my
+            self._sync_rect()
+
+    def panel_drop(self, pair_idx, slot_pos):
+        self.selected = False
+        self.posx, self.posy = slot_pos
+        self._sync_rect()
+
+    def panel_lock(self, pair_idx, slot_pos):
+        self.selected = False
+        self.locked = True
+        self.posx, self.posy = slot_pos
+        self._sync_rect()
+
+    def snapback(self):
+        self.posx = self.homex
+        self.posy = self.homey
+        self.selected = False
+        self._sync_rect()
+
+
+class Deck:
+    def __init__(self):
+        reset_used_portraits()
+        self.deck = {}
+        self.pairs, card_data = self.matchmaker()
+
+        card_id = 1
+        while card_id <= 8:
+            info = card_data[card_id]
+            card = Card(card_id, info["match"], info["likes"])
+            self.deck[card_id] = card
+            card_id += 1
+
+    def matchmaker(self):
+        all_ids = list(range(1, 9))
+        shuffled_ids = all_ids.copy()
+        random.shuffle(shuffled_ids)
+
+        pairs = []
+        partner_map = {}
+
+        for i in range(0, len(shuffled_ids), 2):
+            a = shuffled_ids[i]
+            b = shuffled_ids[i + 1]
+            pair_tuple = (min(a, b), max(a, b))
+            pairs.append(pair_tuple)
+            partner_map[a] = b
+            partner_map[b] = a
+
+        card_data = {}
+        for cid in all_ids:
+            partner_id = partner_map[cid]
+            match_tuple = (min(cid, partner_id), max(cid, partner_id))
+
+            other_non_partner_ids = [x for x in all_ids if x != cid and x != partner_id]
+            extra_likes = random.sample(other_non_partner_ids, 2)
+            likes_list = [partner_id] + extra_likes
+            random.shuffle(likes_list)
+            likes_tuple = tuple(likes_list)
+
+            card_data[cid] = {
+                "match": match_tuple,
+                "likes": likes_tuple,
+            }
+
+        return pairs, card_data
+
+
+class Panel:
+    def __init__(self, solve_pairs):
+        self.solve = list(solve_pairs)         # 4 target tuples (smaller_id, larger_id)
+        self.states = [0, 0, 0, 0]             # 0: open, 1: one in, 2: locked
+        self.slots = [[None, None] for _ in range(4)]
+
+    def is_complete(self):
+        return all(state == 2 for state in self.states)
+
+
+
+class Pointer:
+    def __init__(self):
+            self.homex, self.homey = values.get_coord("center", (600, 414))
+            self.posx = self.homex
+            self.posy = self.homey
+            self.angle = 0.0
+            self.momentum = 0.0
+            self.spin_speed = 0.0
+            self.spin_remaining = 0.0
+            self.spinning = False
+            self.state = 0
+            self.surf = assets.images.get("pointer")
+            self.image = self.surf
+            if self.surf is not None:
+                self.rect = self.surf.get_rect(center=(int(round(self.posx)), int(round(self.posy))))  # noqa: RUF046
+            else:
+                self.rect = pygame.Rect(0, 0, 48, 48)
+                self.rect.center = (int(round(self.posx)), int(round(self.posy)))  # noqa: RUF046
+
+
+    def snap_slip(self, deck_cards):
+        sector = int((self.angle % 360) // 45)  # 0..7
+        for step in range(8):
+            idx = (sector + step) % 8
+            card_id = idx + 1
+            card = deck_cards.get(card_id)
+            if card is not None and not card.locked:
+                self.angle = idx * 45
+                return card
+        return None
+
+
+class Button:
+    def __init__(
+        self,
+        func: int,
+        pos: tuple[int, int],
+        scene_id: int,
+        surf: pygame.Surface | None = None,
+        rect: pygame.Rect | None = None,
+    ):
+        self.func = func  # 0:Quit, 1:Return, 2:Play, 3:Replay, 4:bgm, 5:sfx, 6:rules
+        self.scene = scene_id
+
+        self.state: list[bool] = [False, False, False, False]
+        self.needs_refresh: bool = False
+        self.image: pygame.Surface = (
+            surf if surf is not None else assets.slice_button(self.func, self.state)
+        )
+        self.surf: pygame.Surface = self.image
+        self.rect: pygame.Rect = (
+            rect if rect is not None else self.image.get_rect(center=pos)
+        )
+
+
+
+    def hover_update(self, mouse_pos):
+        self.hover = self.rect is not None and self.rect.collidepoint(mouse_pos)
+
+    def click_event(self):
+        if self.hover:
+            self.clicked = True
+            if self.func in (4, 5):
+                self.pressed = not self.pressed
+            elif self.func == 6:
+                self.open = not self.open
+
+
+class HudButtons:
+    def __init__(self, *buttons):
+        self.items = list(buttons)
+
+    def add(self, *buttons):
+        self.items.extend(buttons)
+
+    def clear(self):
+        self.items.clear()
+
+
+class Buttons:
+    def __init__(self, *buttons):
+        self.items = list(buttons)
+
+    def add(self, *buttons):
+        self.items.extend(buttons)
+
+    def clear(self):
+        self.items.clear()
+
+
+class Updatables:
+    def __init__(self, *items):
+        self.items = list(items)
+
+    def add(self, *items):
+        self.items.extend(items)
+
+    def clear(self):
+        self.items.clear()
+
+    def update(self, *args, **kwargs):
+        for item in self.items:
+            item.update(*args, **kwargs)
+
+
+# ===== game_state.py =====
+import json
+import random
+from pathlib import Path
+
+import entities
+import values
+
+DEFAULT_LOSCORE_PATH = Path(__file__).resolve().parent / "loscore.json"
+DEFAULT_DEBUG_PATH = Path(__file__).resolve().parent / "debug.json"
+REFERENCE_FPS = 60.0
+
+
+class GameState:
+    def __init__(self, loscore_path=DEFAULT_LOSCORE_PATH, debug_path=DEFAULT_DEBUG_PATH):
+        self.debug = True
+        self.loscore_path = Path(loscore_path)
+        self.debug_path = Path(debug_path)
+        self.running = True
+        self.sfx_enabled = True
+        self.bgm_on = True
+        self.sfx_on = True
+        self.scene_id = 1
+        self.splash = True
+        self.hud_buttons = {}
+        self.buttons = {}
+        self.rules_open = False
+        self.rolldown_open = False
+        self.rolldown_progress = 0.0
+        self.rules_width = 0
+        self.rules_height = 0
+        self.assets = {}
+
+        self.hard_timer_sec = 0.0
+        self.soft_timer_sec = 0.0
+        self.hard_timer_frames = 0
+        self.soft_timer_frames = 0
+        self.load = True
+        self.loscore = self.load_loscore()
+        self.low_score = self.loscore
+        self.reset()
+
+    def reset(self):
+        self.tally = 0
+        self.new_record = False
+        self.input_locked = False
+        self.hard_timer_sec = 0.0
+        self.soft_timer_sec = 0.0
+        self.hard_timer_frames = 0
+        self.soft_timer_frames = 0
+        self.pointed_card = None
+        self.selected_card = None
+        self.pointed_character = None
+        self.selected_character = None
+
+        self.deck = entities.Deck()
+        self.panel = entities.Panel(self.deck.pairs)
+        self.pointer = entities.Pointer()
+        self.pointer.spinning = False
+        self.pointer.angle = 0.0
+
+        card_pool = list(self.deck.deck.values())
+        self.current_spinner = random.choice(card_pool) if card_pool else None
+
+    def reset_round(self):
+        self.reset()
+
+
+### SAVE file operations ###
+
+
+    def load_loscore(self):
+        try:
+            if not self.loscore_path.exists():
+                return None
+
+            with self.loscore_path.open("r", encoding="utf-8") as file:
+                data = json.load(file)
+
+            if not isinstance(data, dict):
+                return None
+
+            value = data.get("loscore")
+
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+
+            return None
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            return None
+
+    def save_loscore(self):
+        try:
+            self.loscore_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {"loscore": self.loscore}
+            with self.loscore_path.open("w", encoding="utf-8") as file:
+                json.dump(payload, file, indent=2)
+        except OSError:
+            pass
+
+    def update_loscore(self, round_tally=None):
+        compare = self.tally if round_tally is None else round_tally
+
+        if self.loscore is None or compare < self.loscore:
+            self.loscore = compare
+            self.low_score = compare
+            self.new_record = True
+            self.save_loscore()
+
+    def _release_selected_card(self):
+        selected = self.selected_card or self.selected_character
+        if selected is not None:
+            if hasattr(selected, "homex") and hasattr(selected, "homey"):
+                selected.posx = selected.homex
+                selected.posy = selected.homey
+            if hasattr(selected, "_sync_rect"):
+                selected._sync_rect()
+            self.selected_card = None
+            self.selected_character = None
+
+    def timer_hard(self, time_key: str):
+        frames = values.TIME.get(time_key, 0)
+        if frames > 0:
+            self.hard_timer_frames = max(self.hard_timer_frames, frames)
+            self.input_locked = True
+            self._release_selected_card()
+
+    def timer_soft(self, time_key: str):
+        frames = values.TIME.get(time_key, 0)
+        if frames > 0:
+            self.soft_timer_frames = max(self.soft_timer_frames, frames)
+
+#### DEBUG functions ####
+    def dump_state(self, output_path=None):
+        target = Path(output_path) if output_path is not None else self.debug_path
+        snapshot = {
+            "running": self.running,
+            "scene_id": self.scene_id,
+            "bgm_on": self.bgm_on,
+            "sfx_on": self.sfx_on,
+            "input_locked": self.input_locked,
+            "hard_timer_frames": getattr(self, "hard_timer_frames", 0),
+            "soft_timer_frames": getattr(self, "soft_timer_frames", 0),
+            "tally": self.tally,
+            "loscore": self.loscore,
+            "new_record": self.new_record,
+            "rules_open": self.rules_open,
+            "rules_width": self.rules_width,
+            "rules_height": self.rules_height,
+            "current_spinner": repr(self.current_spinner),
+            "pointed_card": repr(self.pointed_card),
+            "selected_card": repr(self.selected_card),
+            "button_count": len(self.buttons),
+            "hud_button_count": len(self.hud_buttons),
+            "deck": _serialize_deck(getattr(self, "deck", None)),
+            "panel": _serialize_panel(getattr(self, "panel", None)),
+        }
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("w", encoding="utf-8") as file:
+                json.dump(snapshot, file, indent=2, default=str)
+        except OSError:
+            pass
+
+
+def _serialize_card(card) -> dict[str, object] | str | None:
+    if card is None:
+        return None
+    if not hasattr(card, "id"):
+        return repr(card)
+    return {
+        "id": card.id,
+        "name": getattr(card, "name", None),
+        "gender": getattr(card, "gender", None),
+        "portrait": getattr(card, "portrait", None),
+        "pos": [getattr(card, "posx", None), getattr(card, "posy", None)],
+        "home": [getattr(card, "homex", None), getattr(card, "homey", None)],
+        "likes": getattr(card, "likes", None),
+        "match": getattr(card, "match", None),
+        "locked": getattr(card, "locked", False),
+        "selected": getattr(card, "selected", False),
+    }
+
+
+def _serialize_deck(deck) -> dict | None:
+    if deck is None:
+        return None
+    raw_cards = getattr(deck, "deck", {})
+    cards_out = {}
+    if isinstance(raw_cards, dict):
+        for cid, card in raw_cards.items():
+            cards_out[str(cid)] = _serialize_card(card)
+    return {
+        "pairs": list(getattr(deck, "pairs", [])),
+        "cards": cards_out,
+    }
+
+
+def _serialize_panel(panel) -> dict | None:
+    if panel is None:
+        return None
+    raw_slots = getattr(panel, "slots", [])
+    slots_out = []
+    if isinstance(raw_slots, list):
+        for row in raw_slots:
+            if isinstance(row, list):
+                slots_out.append([_serialize_card(cell) for cell in row])
+            else:
+                slots_out.append(_serialize_card(row))
+    return {
+        "solve": list(getattr(panel, "solve", [])),
+        "states": list(getattr(panel, "states", [])),
+        "slots": slots_out,
+        "complete": panel.is_complete() if hasattr(panel, "is_complete") else None,
+    }
+
+
+# ===== main.py =====
+import pygame
+
+import assets
+import operations
+import scene
+import sound_event
+from game_state import GameState
+
+pygame.init()
+try:
+    pygame.mixer.init()
+except pygame.error:
+    print("Warning: No audio device available; running with audio disabled.")
+
+screen = pygame.display.set_mode((1200, 780))
+game_state = GameState()
+game_state.assets = assets.preload()
+sound_event.init_audio(game_state)
+
+backdrop = assets.create_backdrop(size=screen.get_size())
+clock = pygame.time.Clock()
+
+scene.load(1, game_state)
+
+while game_state.running:
+    dt = clock.tick(60) / 1000.0
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            game_state.running = False
+        elif not game_state.input_locked and event.type in (
+            pygame.MOUSEBUTTONDOWN,
+            pygame.MOUSEBUTTONUP,
+            pygame.MOUSEMOTION,
+        ):
+            operations.handle_event(event, game_state)
+
+    operations.update(dt, game_state)
+    scene.update(dt, game_state)
+    screen.blit(backdrop, (0, 0))
+    scene.draw(screen, game_state)
+    pygame.display.flip()
+
+pygame.quit()
+
+
+# ===== operations.py =====
+import random
+
+import pygame
+
+import scene
+import sound_event
+import values
+
+IDX_HOVER = 0
+IDX_CLICKED = 1
+IDX_PRESSED = 2
+IDX_OPEN = 3
+
+SFX_KEY_MAP = {
+    "button_click": "click",
+    "card_pick": "card",
+    "good_kiss": "goodkiss",
+    "bad_kiss": "badkiss",
+    "pair_match": "match",
+    "pair_mismatch": "wrongmatch",
+    "card_drop": "snapback",
+}
+
+
+def _mark_button_dirty(btn) -> None:
+    btn.needs_refresh = True
+
+
+def _emit_sfx(game_state, key: str) -> None:
+    if hasattr(sound_event, "play_sfx"):
+        sound_event.play_sfx(game_state, SFX_KEY_MAP.get(key, key))
+
+
+def _ensure_state_list(mapping: dict, btn, default_pressed: bool = False) -> list[bool]:
+    state = mapping.get(btn)
+    if not isinstance(state, list) or len(state) < 4:
+        state = [False, False, default_pressed, False]
+    mapping[btn] = state
+    btn.state = state
+    return state
+
+
+def _iter_cards(game_state):
+    deck = getattr(game_state, "deck", None)
+    if deck is None:
+        return []
+    cards = getattr(deck, "deck", deck)
+    if isinstance(cards, dict):
+        return list(cards.values())
+    return list(cards)
+
+
+def _sync_card_rect(card) -> None:
+    if hasattr(card, "_sync_rect"):
+        card._sync_rect()
+    elif hasattr(card, "rect") and hasattr(card, "posx") and hasattr(card, "posy"):
+        card.rect.center = (card.posx, card.posy)
+
+
+def _snap_card_home(card) -> None:
+    if hasattr(card, "snapback"):
+        card.snapback()
+        return
+    homex = getattr(card, "homex", getattr(card, "rect").centerx)
+    homey = getattr(card, "homey", getattr(card, "rect").centery)
+    card.posx = homex
+    card.posy = homey
+    _sync_card_rect(card)
+
+
+def _recompute_row_state(panel, r_idx: int) -> None:
+    if not hasattr(panel, "states") or not isinstance(panel.states, list) or r_idx >= len(panel.states):
+        return
+    if panel.states[r_idx] == 2:
+        return
+    row = panel.slots[r_idx]
+    occupied_count = sum(1 for cell in row if cell is not None)
+    panel.states[r_idx] = 1 if occupied_count > 0 else 0
+
+
+def _vacate_card_from_slots(card, game_state) -> None:
+    panel = getattr(game_state, "panel", None)
+    slots = getattr(panel, "slots", None)
+    if not isinstance(slots, list):
+        return
+
+    panel_states = getattr(panel, "states", None)
+    card_id = getattr(card, "id", getattr(card, "card_id", None))
+
+    for r_idx, row in enumerate(slots):
+        if not isinstance(row, list):
+            continue
+        row_state = (
+            panel_states[r_idx]
+            if isinstance(panel_states, list) and r_idx < len(panel_states)
+            else 0
+        )
+        if row_state == 2:
+            continue
+
+        for c_idx, occupant in enumerate(row):
+            occupant_id = (
+                getattr(occupant, "id", getattr(occupant, "card_id", None))
+                if occupant is not None
+                else None
+            )
+            if occupant is card or (card_id is not None and occupant_id == card_id):
+                row[c_idx] = None
+                _recompute_row_state(panel, r_idx)
+
+
+def _get_panel_slot_rects(game_state) -> list[tuple[int, int, pygame.Rect, object]]:
+    panel = getattr(game_state, "panel", None)
+    slots = getattr(panel, "slots", None)
+    if not isinstance(slots, list):
+        return []
+
+    rects = []
+    slot_w = 72
+    slot_h = 72
+    step_x = 78
+
+    for r_idx, row in enumerate(slots):
+        if not isinstance(row, list):
+            continue
+        coord_key = f"panel{r_idx + 1}"
+        base_x, base_y = values.get_coord(coord_key, (200 + r_idx * 266, 75))
+        for c_idx, cell in enumerate(row):
+            offset_x = int(round((c_idx - 0.5) * step_x))  # noqa: RUF046
+            rect = pygame.Rect(0, 0, slot_w, slot_h)
+            rect.center = (int(round(base_x)) + offset_x, int(round(base_y)))  # noqa: RUF046
+            rects.append((r_idx, c_idx, rect, cell))
+    return rects
+
+
+def _start_pointer_spin(game_state) -> None:
+    pointer = getattr(game_state, "pointer", None)
+    if pointer is None:
+        return
+    pointer.spinning = True
+    pointer.spin_speed = random.uniform(480.0, 720.0)
+    pointer.spin_remaining = random.uniform(1.0, 1.8)
+    _emit_sfx(game_state, "pointer")
+
+
+def _resolve_pointer_spin(game_state) -> None:
+    cards = [c for c in _iter_cards(game_state) if not getattr(c, "locked", False)]
+    if not cards:
+        cards = _iter_cards(game_state)
+    if cards:
+        chosen = random.choice(cards)
+        game_state.current_spinner = chosen
+        game_state.pointed_card = chosen
+        game_state.pointed_character = chosen
+        game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
+
+
+def _check_win_condition(game_state) -> None:
+    panel = getattr(game_state, "panel", None)
+    if panel is None:
+        return
+
+    is_done = panel.is_complete() if hasattr(panel, "is_complete") else all(
+        s == 2 for s in getattr(panel, "states", [])
+    )
+    if is_done:
+        if hasattr(game_state, "update_loscore"):
+            game_state.update_loscore()
+        scene.load(3, game_state)
+
+
+def _evaluate_pair_row(panel, r_idx: int, slot_rects_by_row: dict[int, list[tuple[int, pygame.Rect]]], game_state) -> None:
+    row = panel.slots[r_idx]
+    if len(row) < 2 or row[0] is None or row[1] is None:
+        _recompute_row_state(panel, r_idx)
+        return
+
+    card_a, card_b = row[0], row[1]
+    id_a = getattr(card_a, "id", None)
+    id_b = getattr(card_b, "id", None)
+    pair_tuple = (min(id_a, id_b), max(id_a, id_b)) if id_a is not None and id_b is not None else None
+    target_pair = panel.solve[r_idx] if hasattr(panel, "solve") and r_idx < len(panel.solve) else None
+
+    if pair_tuple is not None and target_pair is not None and pair_tuple == tuple(target_pair):
+        panel.states[r_idx] = 2
+        row_rects = dict(slot_rects_by_row.get(r_idx, []))
+        for c_idx, c_card in ((0, card_a), (1, card_b)):
+            pos = row_rects[c_idx].center if c_idx in row_rects else (c_card.posx, c_card.posy)
+            if hasattr(c_card, "panel_lock"):
+                c_card.panel_lock(r_idx, pos)
+            else:
+                c_card.locked = True
+                c_card.selected = False
+                c_card.posx, c_card.posy = pos
+                _sync_card_rect(c_card)
+        _emit_sfx(game_state, "pair_match")
+    else:
+        row[0] = None
+        row[1] = None
+        panel.states[r_idx] = 0
+        for c_card in (card_a, card_b):
+            c_card.locked = False
+            _snap_card_home(c_card)
+        _emit_sfx(game_state, "pair_mismatch")
+
+
+def _drop_selected_character(pos, game_state) -> None:
+    card = getattr(game_state, "selected_character", None)
+    if card is None:
+        return
+
+    placed = False
+    panel = getattr(game_state, "panel", None)
+    slots = getattr(panel, "slots", None)
+    slot_rects = _get_panel_slot_rects(game_state)
+
+    if isinstance(slots, list):
+        rects_by_row: dict[int, list[tuple[int, pygame.Rect]]] = {}
+        for r_idx, c_idx, rect, _cell in slot_rects:
+            rects_by_row.setdefault(r_idx, []).append((c_idx, rect))
+
+        for r_idx, c_idx, rect, occupant in slot_rects:
+            panel_states = getattr(panel, "states", None)
+            row_state = (
+                panel_states[r_idx]
+                if isinstance(panel_states, list) and r_idx < len(panel_states)
+                else 0
+            )
+            if rect.collidepoint(pos) and occupant is None and row_state != 2:
+                slots[r_idx][c_idx] = card
+                if hasattr(card, "panel_drop"):
+                    card.panel_drop(r_idx, rect.center)
+                else:
+                    card.posx, card.posy = rect.center
+                    _sync_card_rect(card)
+                game_state.tally = getattr(game_state, "tally", 0) + values.INC_GUESS
+                _recompute_row_state(panel, r_idx)
+                _evaluate_pair_row(panel, r_idx, rects_by_row, game_state)
+                placed = True
+                break
+
+    if not placed:
+        _snap_card_home(card)
+        _emit_sfx(game_state, "card_drop")
+
+    game_state.selected_character = None
+    game_state.selected_card = None
+    _check_win_condition(game_state)
+
+
+def _update_pointed_card(pos, game_state) -> None:
+    if getattr(game_state, "selected_character", None) is not None:
+        return
+    pointed = None
+    for card in reversed(_iter_cards(game_state)):
+        if hasattr(card, "rect") and card.rect.collidepoint(pos):
+            pointed = card
+            break
+    game_state.pointed_card = pointed
+    game_state.pointed_character = pointed
+
+
+def _handle_mouse_motion(pos, game_state) -> None:
+    card = getattr(game_state, "selected_character", None)
+    if card is not None and not getattr(game_state, "input_locked", False):
+        ox, oy = getattr(card, "drag_offset", (0, 0))
+        card.posx = pos[0] + ox
+        card.posy = pos[1] + oy
+        _sync_card_rect(card)
+    elif game_state.scene_id == 2:
+        _update_pointed_card(pos, game_state)
+
+    for btn in list(game_state.buttons.keys()):
+        state = _ensure_state_list(game_state.buttons, btn)
+        hovered = bool(btn.rect and btn.rect.collidepoint(pos))
+        if state[IDX_HOVER] != hovered:
+            state[IDX_HOVER] = hovered
+            _mark_button_dirty(btn)
+
+    for btn in list(game_state.hud_buttons.keys()):
+        state = _ensure_state_list(game_state.hud_buttons, btn, default_pressed=True)
+        hovered = bool(btn.rect and btn.rect.collidepoint(pos))
+        changed = False
+        if state[IDX_HOVER] != hovered:
+            state[IDX_HOVER] = hovered
+            changed = True
+        if len(state) > IDX_CLICKED and state[IDX_CLICKED]:
+            state[IDX_CLICKED] = False
+            changed = True
+        if len(state) > IDX_OPEN and state[IDX_OPEN]:
+            state[IDX_OPEN] = False
+            changed = True
+        if changed:
+            btn.state = list(state)
+            _mark_button_dirty(btn)
+
+
+def _trigger_hud_action(btn, state, game_state) -> None:
+    func = getattr(btn, "func", None)
+    name = getattr(btn, "name", None)
+
+    if func == 4 or name == "sfx":
+        if hasattr(sound_event, "toggle_sfx"):
+            enabled = sound_event.toggle_sfx(game_state)
+        else:
+            enabled = not bool(
+                getattr(game_state, "sfx_enabled", getattr(game_state, "sfx_on", True))
+            )
+        game_state.sfx_enabled = enabled
+        game_state.sfx_on = enabled
+        state[IDX_PRESSED] = enabled
+        btn.state = list(state)
+        _mark_button_dirty(btn)
+
+    elif func == 5 or name in ("music", "bgm"):
+        if hasattr(sound_event, "toggle_bgm"):
+            enabled = sound_event.toggle_bgm(game_state)
+        else:
+            enabled = not bool(
+                getattr(game_state, "bgm_on", getattr(game_state, "bgm_enabled", True))
+            )
+        game_state.bgm_on = enabled
+        game_state.bgm_enabled = enabled
+        state[IDX_PRESSED] = enabled
+        btn.state = list(state)
+        _mark_button_dirty(btn)
+
+
+def _handle_hud_down(pos, game_state) -> bool:
+    for btn in list(game_state.hud_buttons.keys()):
+        if btn.rect.collidepoint(pos):
+            state = _ensure_state_list(game_state.hud_buttons, btn, default_pressed=True)
+            state[IDX_HOVER] = True
+            state[IDX_CLICKED] = True
+            btn.state = list(state)
+            _mark_button_dirty(btn)
+            return True
+    return False
+
+
+def _handle_hud_up(pos, game_state) -> bool:
+    handled = False
+    for btn in list(game_state.hud_buttons.keys()):
+        state = _ensure_state_list(game_state.hud_buttons, btn, default_pressed=True)
+        if state[IDX_CLICKED]:
+            handled = True
+            still_over = btn.rect.collidepoint(pos)
+            state[IDX_CLICKED] = False
+            state[IDX_HOVER] = still_over
+            btn.state = list(state)
+            _mark_button_dirty(btn)
+            if still_over:
+                _trigger_hud_action(btn, state, game_state)
+    return handled
+
+
+def _execute_button_action(btn, state, game_state) -> None:
+    func = getattr(btn, "func", None)
+    _emit_sfx(game_state, "button_click")
+
+    if func == 0:  # Quit
+        game_state.running = False
+
+    elif func == 1:  # Return
+        game_state.reset_round()
+        scene.load(1, game_state)
+
+    elif func in (2, 3):  # Play / Replay
+        game_state.reset_round()
+        scene.load(2, game_state)
+
+    elif func == 4:  # BGM
+        _trigger_hud_action(btn, state, game_state)
+
+    elif func == 5:  # SFX
+        _trigger_hud_action(btn, state, game_state)
+
+    elif func == 6 and game_state.scene_id == 1:  # Rules (Scene 1 only)
+        state[IDX_OPEN] = not state[IDX_OPEN]
+        game_state.rolldown_open = state[IDX_OPEN]
+        game_state.rules_open = state[IDX_OPEN]
+        _mark_button_dirty(btn)
+
+
+def _handle_mouse_down(pos, game_state) -> None:
+
+   #MUCK
+    if (
+            getattr(game_state, "debug", False)
+            and game_state.scene_id == 2
+            and pygame.Rect(16, 16, 110, 36).collidepoint(pos)
+        ):
+            scene.load(3, game_state)
+            return
+    #MUCK
+
+    if _handle_hud_down(pos, game_state):
+        return
+
+    for btn in list(game_state.buttons.keys()):
+        if btn.rect.collidepoint(pos):
+            state = _ensure_state_list(game_state.buttons, btn)
+            state[IDX_HOVER] = True
+            state[IDX_CLICKED] = True
+            _mark_button_dirty(btn)
+            return
+
+    if game_state.scene_id == 2 and not getattr(game_state, "input_locked", False):
+            pointer = getattr(game_state, "pointer", None)
+            if (
+                pointer is not None
+                and hasattr(pointer, "rect")
+                and pointer.rect.collidepoint(pos)
+                and not getattr(pointer, "spinning", False)
+            ):
+                _start_pointer_spin(game_state)
+                return
+
+            for card in reversed(_iter_cards(game_state)):
+                if getattr(card, "locked", False):
+                    continue
+                    if hasattr(card, "rect") and card.rect.collidepoint(pos):
+                        game_state.selected_character = card
+                        game_state.selected_card = card
+                        card.drag_offset = (
+                            card.rect.centerx - pos[0],
+                            card.rect.centery - pos[1],
+                )
+                    _vacate_card_from_slots(card, game_state)
+                    _emit_sfx(game_state, "card_pick")
+                    return
+
+
+def _handle_mouse_up(pos, game_state) -> None:
+    if _handle_hud_up(pos, game_state):
+        return
+
+    for btn in list(game_state.buttons.keys()):
+        state = _ensure_state_list(game_state.buttons, btn)
+        if state[IDX_CLICKED]:
+            still_over = btn.rect.collidepoint(pos)
+            state[IDX_CLICKED] = False
+            state[IDX_HOVER] = still_over
+            _mark_button_dirty(btn)
+            if still_over:
+                _execute_button_action(btn, state, game_state)
+            return
+
+    if game_state.scene_id == 2 and getattr(game_state, "selected_character", None) is not None:
+        _drop_selected_character(pos, game_state)
+
+
+def handle_event(event: pygame.event.Event, game_state) -> None:
+    if event.type == pygame.QUIT:
+        game_state.running = False
+    elif event.type == pygame.MOUSEMOTION:
+        _handle_mouse_motion(event.pos, game_state)
+    elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+        _handle_mouse_down(event.pos, game_state)
+    elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+        _handle_mouse_up(event.pos, game_state)
+
+
+def _update_timers(dt: float, game_state) -> None:
+    frame_step = max(1, round(dt * game_state.REFERENCE_FPS if hasattr(game_state, "REFERENCE_FPS") else dt * 60.0))
+
+    hard_frames = getattr(game_state, "hard_timer_frames", 0)
+    if hard_frames > 0:
+        game_state.hard_timer_frames = max(0, hard_frames - frame_step)
+        if game_state.hard_timer_frames == 0:
+            game_state.input_locked = False
+
+    soft_frames = getattr(game_state, "soft_timer_frames", 0)
+    if soft_frames > 0:
+        game_state.soft_timer_frames = max(0, soft_frames - frame_step)
+
+    if getattr(game_state, "hard_timer_sec", 0.0) > 0.0:
+        game_state.hard_timer_sec = max(0.0, game_state.hard_timer_sec - dt)
+    if getattr(game_state, "soft_timer_sec", 0.0) > 0.0:
+        game_state.soft_timer_sec = max(0.0, game_state.soft_timer_sec - dt)
+
+
+def update(dt: float, game_state) -> None:
+    _update_timers(dt, game_state)
+
+    pointer = getattr(game_state, "pointer", None)
+    if pointer is not None and getattr(pointer, "spinning", False):
+            speed = getattr(pointer, "spin_speed", 540.0)
+            remaining = getattr(pointer, "spin_remaining", 0.0)
+            pointer.angle = (getattr(pointer, "angle", 0.0) + speed * dt) % 360.0
+            remaining -= dt
+            pointer.spin_remaining = remaining
+            if remaining <= 0.0:
+                pointer.spinning = False
+                pointer.spin_remaining = 0.0
+                _resolve_pointer_spin(game_state)
+
+    scene.update(dt, game_state)
+
+
+# ===== scene.py =====
+import json
+from pathlib import Path
+
+import pygame
+
+import assets
+import debug
+import entities
+import values
+from entities import Button
+
+FUNC_QUIT = 0
+FUNC_RETURN = 1
+FUNC_PLAY = 2
+FUNC_REPLAY = 3
+FUNC_BGM = 5
+FUNC_SFX = 4
+FUNC_RULES = 6
+
+HUD_FUNCS = {FUNC_BGM, FUNC_SFX}  # 4: bgm, 5: sfx
+
+
+def _make_button(
+    func: int,
+    coord_key: str,
+    fallback: tuple[int, int] = (0, 0),
+    scene_id: int = 0,
+) -> Button:
+    pos = values.get_coord(coord_key, fallback)
+
+    state = [False, False, False, False]
+    if func in HUD_FUNCS:
+        state = [False, False, True, False]
+
+    sprite = assets.slice_button(func, state)
+
+    if sprite is None:
+        sprite = pygame.Surface((120, 48), pygame.SRCALPHA)
+        sprite.fill((80, 90, 110))
+
+    rect = sprite.get_rect(midtop=pos) if func == FUNC_RULES else sprite.get_rect(center=pos)
+    btn = Button(func=func, pos=pos, scene_id=scene_id, surf=sprite, rect=rect)
+    btn.state = list(state)
+    btn.needs_refresh = False
+    return btn
+
+
+def _read_loscore_value(game_state) -> int:
+    raw = getattr(game_state, "loscore", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+
+    loscore_path = getattr(
+        game_state, "loscore_path", Path(__file__).resolve().parent / "loscore.json"
+    )
+    if Path(loscore_path).exists():
+        try:
+            data = json.loads(Path(loscore_path).read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                val = data.get("loscore")
+                if isinstance(val, int) and not isinstance(val, bool):
+                    return val
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+
+    return 99
+
+
+############ LOAD SCENE ############
+
+def load(scene_id, game_state):
+    game_state.scene_id = scene_id
+    game_state.buttons.clear()
+    game_state.rolldown_open = False
+
+    if not game_state.hud_buttons:
+        sfx_btn = _make_button(4, "sfx_button", (1158, 20), scene_id)
+        bgm_btn = _make_button(5, "bgm_button", (1174, 20), scene_id)
+        game_state.hud_buttons = {
+            sfx_btn: [False, False, True, False],
+            bgm_btn: [False, False, True, False],
+        }
+
+    if scene_id == 1:
+            play_btn = _make_button(FUNC_PLAY, "center_button", (600, 670), scene_id)
+            rules_btn = _make_button(FUNC_RULES, "rulebox", (160, 136), scene_id)
+            quit_btn = _make_button(FUNC_QUIT, "corner_button", (1037, 725), scene_id)
+            game_state.buttons = {
+                play_btn: [False, False, False, False],
+                rules_btn: [False, False, False, False],
+                quit_btn: [False, False, False, False],
+            }
+
+            game_state.title_card = assets.images["title_card"]
+            game_state.title_rect = game_state.title_card.get_rect(
+                center=values.get_coord("title_card", (600, 320))
+            )
+
+            loscore_coord = values.get_coord("loscorebox", values.get_coord("loscore", (160, 54)))
+            base_x, base_y = loscore_coord
+            box_surf = assets.images.get("loscorebox") or assets.images.get("loscore")
+            game_state.loscore_surf = box_surf
+            game_state.loscore_rect = (
+                box_surf.get_rect(center=(int(round(base_x)), int(round(base_y))))  # noqa: RUF046
+                if box_surf is not None
+                else None
+            )
+            game_state.loscore_text_pos = (int(round(base_x)), int(round(base_y)) + 20)  # noqa: RUF046
+            game_state.loscore_value = _read_loscore_value(game_state)
+
+
+    elif scene_id == 2:
+           game_state.splash = assets.images["splash"]
+           return_btn = _make_button(1, "corner_button", (1037, 725), scene_id)
+           game_state.buttons = {return_btn: [False, False, False, False]}
+
+           if getattr(game_state, "pointer", None) is None:
+               game_state.pointer = entities.Pointer()
+
+           # debug._call_dump(game_state)
+
+           # debug.debug_scene2_pointer(game_state)
+
+
+    elif scene_id == 3:
+        game_state.splash = assets.images["splash"]
+        replay_btn = _make_button(3, "center_button", (600, 670), scene_id)
+        quit_btn = _make_button(0, "corner_button", (1037, 725), scene_id)
+        game_state.buttons = {
+            replay_btn: [False, False, False, False],
+            quit_btn: [False, False, False, False],
+        }
+
+
+def _refresh_button(btn, state) -> None:
+    if not isinstance(state, list) or len(state) < 4:
+        return
+    if getattr(btn, "needs_refresh", False) or getattr(btn, "state", None) != state:
+        anchor = btn.rect.midtop if btn.func == 6 else btn.rect.center
+        btn.state = list(state)
+        sliced = assets.slice_button(btn.func, state)
+        if sliced is not None:
+            btn.image = sliced
+            btn.surf = sliced
+            btn.rect = (
+                btn.image.get_rect(midtop=anchor)
+                if btn.func == 6
+                else btn.image.get_rect(center=anchor)
+            )
+        btn.needs_refresh = False
+
+
+################## UPDATE SCENE ######################
+
+def update(dt: float, game_state) -> None:
+    if game_state.scene_id == 1 and hasattr(game_state, "rolldown_progress"):
+        target = 1.0 if getattr(game_state, "rules_open", False) else 0.0
+        speed = 6.0
+        if game_state.rolldown_progress < target:
+            game_state.rolldown_progress = min(
+                target, game_state.rolldown_progress + speed * dt
+            )
+        elif game_state.rolldown_progress > target:
+            game_state.rolldown_progress = max(
+                target, game_state.rolldown_progress - speed * dt
+            )
+
+    for btn, state in game_state.buttons.items():
+        _refresh_button(btn, state)
+
+    for btn, state in game_state.hud_buttons.items():
+        _refresh_button(btn, state)
+
+
+def active_hilite(screen: pygame.Surface, game_state) -> None:
+    card = getattr(game_state, "selected_character", None) or getattr(
+        game_state, "pointed_character", None
+    )
+    if card is not None and hasattr(card, "rect"):
+        pygame.draw.rect(screen, (255, 220, 90), card.rect.inflate(6, 6), width=3)
+
+
+def pointer_spinner(screen: pygame.Surface, game_state) -> None:
+    pointer = getattr(game_state, "pointer", None)
+    if pointer is None or not hasattr(pointer, "rect"):
+        return
+
+    surf = getattr(pointer, "surf", None) or getattr(pointer, "image", None)
+    if surf is None:
+        surf = assets.images.get("pointer")
+        if surf is None:
+            return
+
+    angle = getattr(pointer, "angle", 0.0)
+    if angle:
+        rotated = pygame.transform.rotozoom(surf, -angle, 1.0)
+        rect = rotated.get_rect(center=pointer.rect.center)
+        screen.blit(rotated, rect)
+    else:
+        screen.blit(surf, pointer.rect)
+
+
+def button_state(screen: pygame.Surface, button, state) -> None:
+    surf = getattr(button, "surf", None) or getattr(button, "image", None)
+    if surf is None:
+        surf = assets.slice_button(getattr(button, "func", 0), state)
+    if surf is not None:
+        screen.blit(surf, button.rect)
+
+
+def panel_slots_draw(screen: pygame.Surface, game_state) -> None:
+    panel = getattr(game_state, "panel", None)
+    slots = getattr(panel, "slots", None)
+    if not isinstance(slots, list):
+        return
+
+    slot_w = 72
+    slot_h = 72
+    step_x = 78
+
+    states = getattr(panel, "states", [0] * len(slots))
+    for r_idx, row in enumerate(slots):
+        if not isinstance(row, list):
+            continue
+        base_x, base_y = values.get_coord(f"panel{r_idx + 1}", (200 + r_idx * 266, 75))
+        row_state = states[r_idx] if r_idx < len(states) else 0
+        border_color = (120, 220, 140) if row_state == 2 else (130, 145, 175)
+        for c_idx, _cell in enumerate(row):
+            offset_x = int(round((c_idx - 0.5) * step_x))  # noqa: RUF046
+            rect = pygame.Rect(0, 0, slot_w, slot_h)
+            rect.center = (int(round(base_x)) + offset_x, int(round(base_y)))  # noqa: RUF046
+            pygame.draw.rect(screen, (35, 42, 58), rect, border_radius=6)
+            pygame.draw.rect(screen, border_color, rect, width=2, border_radius=6)
+
+
+def cards_draw(screen: pygame.Surface, game_state) -> None:
+    deck = getattr(game_state, "deck", None)
+    cards = getattr(deck, "deck", deck)
+    if isinstance(cards, dict):
+        card_list = list(cards.values())
+    elif cards is not None:
+        card_list = list(cards)
+    else:
+        card_list = []
+
+    selected = getattr(game_state, "selected_character", None)
+    for card in card_list:
+        if card is selected:
+            continue
+        surf = getattr(card, "surf", None) or getattr(card, "image", None)
+        if surf is not None and hasattr(card, "rect"):
+            screen.blit(surf, card.rect)
+
+    if selected is not None:
+        surf = getattr(selected, "surf", None) or getattr(selected, "image", None)
+        if surf is not None and hasattr(selected, "rect"):
+            screen.blit(surf, selected.rect)
+
+
+def draw_text(
+    screen: pygame.Surface,
+    text: str,
+    pos: tuple[int, int],
+    font: pygame.font.Font | None = None,
+    color: tuple[int, int, int] = (245, 245, 250),
+    anchor: str = "center",
+) -> None:
+    active_font = font or assets.fonts.get("ui") or pygame.font.SysFont(None, 28)
+    rendered = active_font.render(str(text), True, color)
+    rect = rendered.get_rect(**{anchor: pos})
+    screen.blit(rendered, rect)
+
+
+def draw(screen: pygame.Surface, game_state) -> None:
+    backdrop = getattr(game_state, "backdrop", None)
+    if backdrop is not None:
+        screen.blit(backdrop, (0, 0))
+
+    if game_state.scene_id == 1:
+        title_card = getattr(game_state, "title_card", None)
+        title_rect = getattr(game_state, "title_rect", None)
+        if title_card is not None and title_rect is not None:
+            screen.blit(title_card, title_rect)
+
+        box_surf = getattr(game_state, "loscore_surf", None) or assets.images.get(
+            "lowscorebox"
+        )
+        loscore_coord = values.get_coord("loscore", (160, 54))
+        loscore_rect = getattr(game_state, "loscore_rect", None)
+        if box_surf is not None:
+            if loscore_rect is None:
+                loscore_rect = box_surf.get_rect(center=loscore_coord)
+            screen.blit(box_surf, loscore_rect)
+
+        loscore_val = getattr(game_state, "loscore_value", None)
+        if loscore_val is None:
+            loscore_val = _read_loscore_value(game_state)
+        text_pos = getattr(
+            game_state,
+            "loscore_text_pos",
+            (loscore_coord[0], loscore_coord[1] + 20),
+        )
+        draw_text(screen, f"{loscore_val}", text_pos, font=assets.fonts.get("ui"))
+
+    elif game_state.scene_id == 2:
+            panel_surf = assets.images.get("panel_overlay")
+            panel_rect = assets.anchors.get("panel_overlay")
+            if panel_surf is not None and panel_rect is not None:
+                screen.blit(panel_surf, panel_rect)
+            panel_slots_draw(screen, game_state)
+            cards_draw(screen, game_state)
+            pointer_spinner(screen, game_state)
+            active_hilite(screen, game_state)
+            draw_text(
+                screen,
+                f"Tally: {getattr(game_state, 'tally', 0)}",
+                values.get_coord("tally", (600, 695)),
+                font=assets.fonts.get("ui"),
+            )
+            if getattr(game_state, "debug", False):
+                        muck_rect = pygame.Rect(16, 16, 110, 36)
+                        pygame.draw.rect(screen, (180, 60, 60), muck_rect, border_radius=6)
+                        draw_text(screen, "WIN -> 3", muck_rect.center)
+            # debug.debug_scene2_draw(game_state)
+
+    elif game_state.scene_id == 3:
+        splash = getattr(game_state, "splash", None)
+        if isinstance(splash, pygame.Surface):
+            screen.blit(assets.images["splash"], assets.anchors["splash"])
+
+        draw_text(
+            screen,
+            f"Final Tally: {getattr(game_state, 'tally', 0)}",
+            values.get_coord("text1", (600, 360)),
+            font=assets.fonts.get("ui"),
+        )
+        if getattr(game_state, "new_record", False):
+            draw_text(
+                screen,
+                "New Low Score!",
+                values.get_coord("text2", (600, 390)),
+                font=assets.fonts.get("ui"),
+            )
+
+    for btn, state in game_state.buttons.items():
+        button_state(screen, btn, state)
+
+    for btn, state in game_state.hud_buttons.items():
+        button_state(screen, btn, state)
+
+
+# ===== sound_event.py =====
+import pygame
+
+import assets
+
+
+def init_audio(game_state=None, bgm_volume: float = 0.5, sfx_volume: float = 0.7) -> bool:
+    if not pygame.mixer.get_init():
+        try:
+            pygame.mixer.init()
+        except pygame.error:
+            if game_state is not None:
+                game_state.bgm_on = False
+                game_state.bgm_enabled = False
+                game_state.sfx_on = False
+                game_state.sfx_enabled = False
+                _sync_audio_button(game_state, 4, True)  # 4: sfx
+                _sync_audio_button(game_state, 5, True)  # 5: bgm
+            return False
+
+    if not assets.audio:
+        assets.preload()
+
+    bgm_sound = assets.audio.get("bgm")
+    if bgm_sound is not None:
+        bgm_sound.set_volume(bgm_volume)
+        bgm_sound.stop()
+        channel = bgm_sound.play(loops=-1)
+        if game_state is not None:
+            game_state.bgm_channel = channel
+
+    for name, sound in assets.audio.items():
+        if name != "bgm" and sound is not None:
+            sound.set_volume(sfx_volume)
+
+    if game_state is not None:
+        game_state.bgm_on = True
+        game_state.bgm_enabled = True
+        game_state.sfx_on = True
+        game_state.sfx_enabled = True
+        game_state.bgm_volume = bgm_volume
+        game_state.sfx_volume = sfx_volume
+        _sync_audio_button(game_state, 4, True)
+        _sync_audio_button(game_state, 5, True)
+
+    return True
+
+
+def toggle_bgm(game_state) -> bool:
+    current = bool(
+        getattr(game_state, "bgm_on", getattr(game_state, "bgm_enabled", True))
+    )
+    enabled = not current
+    game_state.bgm_on = enabled
+    game_state.bgm_enabled = enabled
+
+    target_vol = float(getattr(game_state, "bgm_volume", 0.5)) if enabled else 0.0
+
+    bgm_sound = assets.audio.get("bgm")
+    if bgm_sound is not None:
+        bgm_sound.set_volume(target_vol)
+
+    bgm_channel = getattr(game_state, "bgm_channel", None)
+    if bgm_channel is not None:
+        bgm_channel.set_volume(target_vol)
+
+    if pygame.mixer.get_init():
+        if enabled:
+            pygame.mixer.music.set_volume(target_vol)
+            pygame.mixer.music.unpause()
+        else:
+            pygame.mixer.music.set_volume(0.0)
+            pygame.mixer.music.pause()
+
+    _sync_audio_button(game_state, 5, enabled)
+    return enabled
+
+
+def toggle_sfx(game_state) -> bool:
+    current = bool(getattr(game_state, "sfx_enabled", getattr(game_state, "sfx_on", True)))
+    enabled = not current
+
+    game_state.sfx_enabled = enabled
+    game_state.sfx_on = enabled
+
+
+    target_volume = float(getattr(game_state, "sfx_volume", 0.7)) if enabled else 0.0
+    for name, sound in assets.audio.items():
+        if name != "bgm" and sound is not None:
+            sound.set_volume(target_volume)
+
+    _sync_audio_button(game_state, 4, enabled)
+    return enabled
+
+
+def _sync_audio_button(game_state, func: int, enabled: bool) -> None:
+    hud_buttons = getattr(game_state, "hud_buttons", {})
+    for btn, state in hud_buttons.items():
+        if getattr(btn, "func", None) == func:
+            anchor = btn.rect.center
+            if isinstance(state, list) and len(state) >= 4:
+                hovered = bool(state[0])
+                state[2] = enabled
+                target_state = [hovered, False, enabled, False]
+                state[:] = target_state
+            else:
+                target_state = [False, False, enabled, False]
+                hud_buttons[btn] = list(target_state)
+
+            btn.state = list(target_state)
+            sliced = assets.slice_button(btn.func, target_state)
+            if sliced is not None:
+                btn.image = sliced
+                btn.surf = sliced
+                btn.rect = btn.image.get_rect(center=anchor)
+            btn.needs_refresh = False
+
+
+def is_sfx_enabled(game_state) -> bool:
+    return bool(
+        getattr(game_state, "sfx_enabled", getattr(game_state, "sfx_on", True))
+    )
+
+
+def play_sfx(game_state, key: str) -> None:
+    if not is_sfx_enabled(game_state):
+        return
+
+    sounds = (
+        game_state.assets.get("audio", {})
+        if hasattr(game_state, "assets") and isinstance(game_state.assets, dict)
+        else {}
+    )
+    sound = sounds.get(key) or assets.audio.get(key)
+    if sound is not None:
+        sound.play()
+
+
+# ===== values.py =====
+
+
+NAMES = [
+    "Sasha", "Alice", "Cassie", "Jane", "Jessy",
+    "Maya", "Lydia", "Nora", "Zoe", "Elena",
+    "Phoebe", "Hazel", "Hannah", "Adele", "Stella",
+    "Audrey", "Vera", "Naomi", "Gina", "Maria",
+    "Ruby", "Tabby", "Diane", "Bridget", "Clara",
+    "Leo", "Garry", "Caleb", "Felix", "Julian",
+    "Arthur", "Elias", "Noah", "Gaspard", "Henry",
+    "Claude", "Graham", "Milo", "Samuel", "Simon",
+    "Lucas", "Dorian", "James", "Daniel", "Owen",
+    "Brandon", "Oliver", "Harvey", "Melvin", "Martin"
+]
+
+COORD = {
+    "sfx_button": (1158, 20),
+    "bgm_button": (1174, 20),
+    "loscorebox": (160, 54),
+    "rulebox": (160, 136),
+    "title_card": (600, 320),
+    "center": (600, 414),
+    "center_button": (600, 670),
+    "corner_button": (1037, 725),
+
+    "panels": (600, 75),
+    "panel1": (200,75),
+    "panel2": (466, 75),
+    "panel3": (733, 75),
+    "panel4": (1000, 75),
+    "card1":  (600, 230),
+    "card2": (738, 287),
+    "card3": (795, 425),
+    "card4": (738, 563),
+    "card5": (600, 620),
+    "card6": (462, 563),
+    "card7": (405, 425),
+    "card8": (462, 287),
+    "tally": (600, 695),
+    "text1": (600, 360),
+    "text2": (600, 390),
+    "text3": (600, 420),
+    "text4": (600, 450),
+
+}
+
+# Access a coordinate directly
+#pos = ANCHORS["center"]
+
+# Or unpack into x and y
+#x, y = ANCHORS["slot_1"]
+
+
+#Pacing event
+TIME = {
+"tick" : 1,
+"beat" : 12,
+"comma" : 30,
+"pause": 45,
+"silence": 90,
+}
+
+
+
+
+
+#rules
+INC_SPIN = 1
+INC_GUESS = 2
+
+def get_coord(key: str, fallback: tuple[int, int] = (0, 0)) -> tuple[int, int]:
+    return COORD.get(key, fallback)

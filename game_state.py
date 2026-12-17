@@ -12,7 +12,7 @@ REFERENCE_FPS = 60.0
 
 class GameState:
     def __init__(self, loscore_path=DEFAULT_LOSCORE_PATH, debug_path=DEFAULT_DEBUG_PATH):
-        self.DEBUG = True
+        self.debug = True
         self.loscore_path = Path(loscore_path)
         self.debug_path = Path(debug_path)
         self.running = True
@@ -54,15 +54,19 @@ class GameState:
 
         self.deck = entities.Deck()
         self.panel = entities.Panel(self.deck.pairs)
-        self.bottle = entities.Pointer()
-        self.bottle.spinning = False
-        self.bottle.angle = 0.0
+        self.pointer = entities.Pointer()
+        self.pointer.spinning = False
+        self.pointer.angle = 0.0
 
         card_pool = list(self.deck.deck.values())
         self.current_spinner = random.choice(card_pool) if card_pool else None
 
     def reset_round(self):
         self.reset()
+
+
+### SAVE file operations ###
+
 
     def load_loscore(self):
         try:
@@ -125,6 +129,7 @@ class GameState:
         if frames > 0:
             self.soft_timer_frames = max(self.soft_timer_frames, frames)
 
+#### DEBUG functions ####
     def dump_state(self, output_path=None):
         target = Path(output_path) if output_path is not None else self.debug_path
         snapshot = {
@@ -146,6 +151,8 @@ class GameState:
             "selected_card": repr(self.selected_card),
             "button_count": len(self.buttons),
             "hud_button_count": len(self.hud_buttons),
+            "deck": _serialize_deck(getattr(self, "deck", None)),
+            "panel": _serialize_panel(getattr(self, "panel", None)),
         }
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -153,3 +160,55 @@ class GameState:
                 json.dump(snapshot, file, indent=2, default=str)
         except OSError:
             pass
+
+
+def _serialize_card(card) -> dict[str, object] | str | None:
+    if card is None:
+        return None
+    if not hasattr(card, "id"):
+        return repr(card)
+    return {
+        "id": card.id,
+        "name": getattr(card, "name", None),
+        "gender": getattr(card, "gender", None),
+        "portrait": getattr(card, "portrait", None),
+        "pos": [getattr(card, "posx", None), getattr(card, "posy", None)],
+        "home": [getattr(card, "homex", None), getattr(card, "homey", None)],
+        "likes": getattr(card, "likes", None),
+        "match": getattr(card, "match", None),
+        "locked": getattr(card, "locked", False),
+        "selected": getattr(card, "selected", False),
+    }
+
+
+def _serialize_deck(deck) -> dict | None:
+    if deck is None:
+        return None
+    raw_cards = getattr(deck, "deck", {})
+    cards_out = {}
+    if isinstance(raw_cards, dict):
+        for cid, card in raw_cards.items():
+            cards_out[str(cid)] = _serialize_card(card)
+    return {
+        "pairs": list(getattr(deck, "pairs", [])),
+        "cards": cards_out,
+    }
+
+
+def _serialize_panel(panel) -> dict | None:
+    if panel is None:
+        return None
+    raw_slots = getattr(panel, "slots", [])
+    slots_out = []
+    if isinstance(raw_slots, list):
+        for row in raw_slots:
+            if isinstance(row, list):
+                slots_out.append([_serialize_card(cell) for cell in row])
+            else:
+                slots_out.append(_serialize_card(row))
+    return {
+        "solve": list(getattr(panel, "solve", [])),
+        "states": list(getattr(panel, "states", [])),
+        "slots": slots_out,
+        "complete": panel.is_complete() if hasattr(panel, "is_complete") else None,
+    }
