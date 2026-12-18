@@ -82,45 +82,43 @@ def load(scene_id, game_state):
         }
 
     if scene_id == 1:
-            play_btn = _make_button(FUNC_PLAY, "center_button", (600, 670), scene_id)
-            rules_btn = _make_button(FUNC_RULES, "rulebox", (160, 136), scene_id)
-            quit_btn = _make_button(FUNC_QUIT, "corner_button", (1037, 725), scene_id)
-            game_state.buttons = {
-                play_btn: [False, False, False, False],
-                rules_btn: [False, False, False, False],
-                quit_btn: [False, False, False, False],
-            }
+        play_btn = _make_button(FUNC_PLAY, "center_button", (600, 670), scene_id)
+        rules_btn = _make_button(FUNC_RULES, "rulebox", (160, 136), scene_id)
+        quit_btn = _make_button(FUNC_QUIT, "corner_button", (1037, 725), scene_id)
+        game_state.buttons = {
+            play_btn: [False, False, False, False],
+            rules_btn: [False, False, False, False],
+            quit_btn: [False, False, False, False],
+        }
 
-            game_state.title_card = assets.images["title_card"]
-            game_state.title_rect = game_state.title_card.get_rect(
-                center=values.get_coord("title_card", (600, 320))
-            )
+        game_state.title_card = assets.images["title_card"]
+        game_state.title_rect = game_state.title_card.get_rect(
+            center=values.get_coord("title_card", (600, 320))
+        )
 
-            loscore_coord = values.get_coord("loscorebox", values.get_coord("loscore", (160, 54)))
-            base_x, base_y = loscore_coord
-            box_surf = assets.images.get("loscorebox") or assets.images.get("loscore")
-            game_state.loscore_surf = box_surf
-            game_state.loscore_rect = (
-                box_surf.get_rect(center=(int(round(base_x)), int(round(base_y))))  # noqa: RUF046
-                if box_surf is not None
-                else None
-            )
-            game_state.loscore_text_pos = (int(round(base_x)), int(round(base_y)) + 20)  # noqa: RUF046
-            game_state.loscore_value = _read_loscore_value(game_state)
-
+        loscore_coord = values.get_coord("loscorebox", values.get_coord("loscore", (160, 54)))
+        base_x, base_y = loscore_coord
+        box_surf = assets.images.get("loscorebox") or assets.images.get("loscore")
+        game_state.loscore_surf = box_surf
+        game_state.loscore_rect = (
+            box_surf.get_rect(center=(int(round(base_x)), int(round(base_y))))  # noqa: RUF046
+            if box_surf is not None
+            else None
+        )
+        game_state.loscore_text_pos = (int(round(base_x)), int(round(base_y)) + 20)  # noqa: RUF046
+        game_state.loscore_value = _read_loscore_value(game_state)
 
     elif scene_id == 2:
-           game_state.splash = assets.images["splash"]
-           return_btn = _make_button(1, "corner_button", (1037, 725), scene_id)
-           game_state.buttons = {return_btn: [False, False, False, False]}
+        game_state.splash = assets.images["splash"]
+        return_btn = _make_button(1, "corner_button", (1037, 725), scene_id)
+        game_state.buttons = {return_btn: [False, False, False, False]}
 
-           if getattr(game_state, "pointer", None) is None:
-               game_state.pointer = entities.Pointer()
+        if getattr(game_state, "pointer", None) is None:
+            game_state.pointer = entities.Pointer()
 
-           # debug._call_dump(game_state)
+        # debug._call_dump(game_state)
 
-           # debug.debug_scene2_pointer(game_state)
-
+        # debug.debug_scene2_pointer(game_state)
 
     elif scene_id == 3:
         game_state.splash = assets.images["splash"]
@@ -177,41 +175,19 @@ BLUE_COLOR = (90, 175, 255)
 
 
 def active_hilite(screen: pygame.Surface, game_state) -> None:
-  spinner = getattr(game_state, "current_spinner", None)
-  timer_active = getattr(game_state, "hard_timer_frames", 0) > 0 or (
-      getattr(game_state, "hard_timer_sec", 0.0) > 0.0
-  )
-  pointed = getattr(game_state, "pointed_card", None) if timer_active else None
-  hovered = getattr(game_state, "hovered_card", None)
-  selected = getattr(game_state, "selected_character", None) or getattr(
-      game_state, "selected_card", None
-  )
+    hovered = getattr(game_state, "hovered_card", None) or getattr(game_state, "selected_card", None)
+    pointed = getattr(game_state, "pointed_card", None)
+    spinner = getattr(game_state, "current_spinner", None)
 
-  gold_cards: list = []
-  blue_cards: list = []
+    blue = (80, 175, 255)
+    gold = (255, 220, 90)
 
-  for card in (hovered, selected):
-    if (
-        card is not None
-        and hasattr(card, "rect")
-        and not any(existing is card for existing in gold_cards)
-    ):
-      gold_cards.append(card)
+    for card in (spinner, pointed):
+        if card is not None and card is not hovered and hasattr(card, "rect"):
+            pygame.draw.rect(screen, blue, card.rect.inflate(6, 6), width=3)
 
-  for card in (spinner, pointed):
-    if (
-        card is not None
-        and hasattr(card, "rect")
-        and not any(existing is card for existing in gold_cards)
-        and not any(existing is card for existing in blue_cards)
-    ):
-      blue_cards.append(card)
-
-  for card in blue_cards:
-    pygame.draw.rect(screen, BLUE_COLOR, card.rect.inflate(6, 6), width=3)
-
-  for card in gold_cards:
-    pygame.draw.rect(screen, GOLD_COLOR, card.rect.inflate(6, 6), width=3)
+    if hovered is not None and hasattr(hovered, "rect"):
+        pygame.draw.rect(screen, gold, hovered.rect.inflate(6, 6), width=3)
 
 
 def pointer_spinner(screen: pygame.Surface, game_state) -> None:
@@ -222,8 +198,8 @@ def pointer_spinner(screen: pygame.Surface, game_state) -> None:
     surf = getattr(pointer, "surf", None) or getattr(pointer, "image", None)
     if surf is None:
         surf = assets.images.get("pointer")
-        if surf is None:
-            return
+    if surf is None:
+        return
 
     angle = getattr(pointer, "angle", 0.0)
     if angle:
@@ -232,6 +208,13 @@ def pointer_spinner(screen: pygame.Surface, game_state) -> None:
         screen.blit(rotated, rect)
     else:
         screen.blit(surf, pointer.rect)
+
+    if (
+        getattr(pointer, "hovered", False)
+        and not getattr(pointer, "spinning", False)
+        and not getattr(game_state, "input_locked", False)
+    ):
+        pygame.draw.rect(screen, GOLD_COLOR, pointer.rect.inflate(6, 6), width=3)
 
 
 def button_state(screen: pygame.Surface, button, state) -> None:
@@ -272,7 +255,6 @@ def panel_slots_draw(screen: pygame.Surface, game_state) -> None:
             screen.blit(slot_surf, rect)
 
 
-
 def cards_draw(screen: pygame.Surface, game_state) -> None:
     deck = getattr(game_state, "deck", None)
     cards = getattr(deck, "deck", deck)
@@ -283,7 +265,7 @@ def cards_draw(screen: pygame.Surface, game_state) -> None:
     else:
         card_list = []
 
-    selected = getattr(game_state, "selected_character", None)
+    selected = getattr(game_state, "selected_card", None)
     for card in card_list:
         if card is selected:
             continue
@@ -300,14 +282,31 @@ def cards_draw(screen: pygame.Surface, game_state) -> None:
 def draw_text(
     screen: pygame.Surface,
     text: str,
-    pos: tuple[int, int],
-    font: pygame.font.Font | None = None,
+    pos: tuple[int, int] | str = "center",
+    *,
+    font_key: str = "ui",
     color: tuple[int, int, int] = (245, 245, 250),
     anchor: str = "center",
+    entity=None,
+    fallback_pos: tuple[int, int] = (600, 414),
 ) -> None:
-    active_font = font or assets.fonts.get("ui") or pygame.font.SysFont(None, 28)
+    active_font = assets.fonts.get(font_key) or assets.fonts.get("ui") or pygame.font.SysFont(None, 28)
+
+    if isinstance(pos, str):
+        resolved_pos = values.get_coord(pos, fallback_pos)
+    else:
+        resolved_pos = pos
+
+    if entity is not None:
+        text = getattr(entity, "name", text)
+        if isinstance(pos, str) and pos not in values.COORD:
+            resolved_pos = (
+                getattr(entity, "posx", resolved_pos[0]),
+                getattr(entity, "posy", resolved_pos[1]),
+            )
+
     rendered = active_font.render(str(text), True, color)
-    rect = rendered.get_rect(**{anchor: pos})
+    rect = rendered.get_rect(**{anchor: resolved_pos})
     screen.blit(rendered, rect)
 
 
@@ -335,39 +334,34 @@ def draw(screen: pygame.Surface, game_state) -> None:
         loscore_val = getattr(game_state, "loscore_value", None)
         if loscore_val is None:
             loscore_val = _read_loscore_value(game_state)
-        text_pos = getattr(
-            game_state,
-            "loscore_text_pos",
-            (loscore_coord[0], loscore_coord[1] + 20),
-        )
-        draw_text(screen, f"{loscore_val}", text_pos, font=assets.fonts.get("ui"))
+
+        loscore_x, loscore_y = values.get_coord("loscorebox", (160, 54))
+        draw_text(screen, f"{loscore_val}", (loscore_x, loscore_y + 16), font_key="ui")
+        if getattr(game_state, "rules_open", False):
+                    rx, ry = values.get_coord("rulebox", (160, 136))
+
 
     elif game_state.scene_id == 2:
-            splash_surf = assets.images.get("splash")
-            splash_rect = assets.anchors.get("splash")
-            panel_surf = assets.images.get("panel_overlay")
-            panel_rect = assets.anchors.get("panel_overlay")
-            if panel_surf is not None and panel_rect is not None:
-                screen.blit(panel_surf, panel_rect)
-            if splash_surf is not None and splash_rect is not None:
-                screen.blit(splash_surf, splash_rect)
-            panel_slots_draw(screen, game_state)
-            cards_draw(screen, game_state)
-            pointer_spinner(screen, game_state)
-            active_hilite(screen, game_state)
-            draw_text(
-                screen,
-                f"Tally: {getattr(game_state, 'tally', 0)}",
-                values.get_coord("tally", (600, 695)),
-                font=assets.fonts.get("ui"),
-            )
+        splash_surf = assets.images.get("splash")
+        splash_rect = assets.anchors.get("splash")
+        panel_surf = assets.images.get("panel_overlay")
+        panel_rect = assets.anchors.get("panel_overlay")
+        if panel_surf is not None and panel_rect is not None:
+            screen.blit(panel_surf, panel_rect)
+        if splash_surf is not None and splash_rect is not None:
+            screen.blit(splash_surf, splash_rect)
+        panel_slots_draw(screen, game_state)
+        cards_draw(screen, game_state)
+        pointer_spinner(screen, game_state)
+        active_hilite(screen, game_state)
+        draw_text(screen, f"Tally: {getattr(game_state, 'tally', 0)}", "tally", font_key="ui")
 
-            ### DEBUG ###
-            if getattr(game_state, "debug", False):
-                debug.debug_panel_solutions(screen, game_state)
-                muck_rect = pygame.Rect(16, 16, 110, 36)
-                pygame.draw.rect(screen, (180, 60, 60), muck_rect, border_radius=6)
-                draw_text(screen, "WIN -> 3", muck_rect.center)
+        ### DEBUG ###
+        if getattr(game_state, "debug", False):
+            debug.debug_panel_solutions(screen, game_state)
+            muck_rect = pygame.Rect(16, 16, 110, 36)
+            pygame.draw.rect(screen, (180, 60, 60), muck_rect, border_radius=6)
+            draw_text(screen, "WIN -> 3", muck_rect.center)
             # debug.debug_scene2_draw(game_state)
 
     elif game_state.scene_id == 3:
@@ -375,22 +369,38 @@ def draw(screen: pygame.Surface, game_state) -> None:
         if isinstance(splash, pygame.Surface):
             screen.blit(assets.images["splash"], assets.anchors["splash"])
 
-        draw_text(
-            screen,
-            f"Final Tally: {getattr(game_state, 'tally', 0)}",
-            values.get_coord("text1", (600, 360)),
-            font=assets.fonts.get("ui"),
-        )
+        draw_text(screen, f"Final Tally: {getattr(game_state, 'tally', 0)}", "text1", font_key="ui")
+
         if getattr(game_state, "new_record", False):
-            draw_text(
-                screen,
-                "New Low Score!",
-                values.get_coord("text2", (600, 390)),
-                font=assets.fonts.get("ui"),
-            )
+            draw_text(screen, "New Low Score!", "text2", font_key="ui")
 
     for btn, state in game_state.buttons.items():
-        button_state(screen, btn, state)
+            button_state(screen, btn, state)
 
     for btn, state in game_state.hud_buttons.items():
-        button_state(screen, btn, state)
+            button_state(screen, btn, state)
+
+    if game_state.scene_id == 1 and getattr(game_state, "rules_open", False):
+            rules_rect = None
+            for btn in game_state.buttons:
+                if getattr(btn, "func", None) == FUNC_RULES:
+                    rules_rect = btn.rect
+                    break
+
+            if rules_rect is not None:
+                        rx = rules_rect.centerx
+                        cy = rules_rect.centery
+                        draw_text(
+                            screen,
+                            "abcdefghijklmnopqrstuvwyz",
+                            (rx, cy ),
+                            font_key="gametext_small",
+                            anchor="center",
+                        )
+                        draw_text(
+                            screen,
+                            "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                            (rx, cy ),
+                            font_key="gametext_small",
+                            anchor="center",
+                        )

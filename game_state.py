@@ -50,8 +50,6 @@ class GameState:
         self.pointed_card = None
         self.selected_card = None
         self.hovered_card = None
-        self.pointed_character = None
-        self.selected_character = None
 
         self.deck = entities.Deck()
         self.panel = entities.Panel(self.deck.pairs)
@@ -65,9 +63,7 @@ class GameState:
     def reset_round(self):
         self.reset()
 
-
-### SAVE file operations ###
-
+    ### SAVE file operations ###
 
     def load_loscore(self):
         try:
@@ -108,7 +104,7 @@ class GameState:
             self.save_loscore()
 
     def _release_selected_card(self):
-        selected = self.selected_card or self.selected_character
+        selected = self.selected_card
         if selected is not None:
             if hasattr(selected, "homex") and hasattr(selected, "homey"):
                 selected.posx = selected.homex
@@ -116,7 +112,6 @@ class GameState:
             if hasattr(selected, "_sync_rect"):
                 selected._sync_rect()
             self.selected_card = None
-            self.selected_character = None
 
     def timer_hard(self, time_key: str):
         frames = values.TIME.get(time_key, 0)
@@ -130,7 +125,7 @@ class GameState:
         if frames > 0:
             self.soft_timer_frames = max(self.soft_timer_frames, frames)
 
-#### DEBUG functions ####
+    #### DEBUG functions ####
     def dump_state(self, output_path=None):
         target = Path(output_path) if output_path is not None else self.debug_path
         snapshot = {

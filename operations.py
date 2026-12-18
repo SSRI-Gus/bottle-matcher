@@ -10,33 +10,17 @@ IDX_HOVER = 0
 IDX_CLICKED = 1
 IDX_PRESSED = 2
 IDX_OPEN = 3
-MAX_TALLY = 99
-
-SFX_KEY_MAP = {
-    "button_click": "click",
-    "card_pick": "card",
-    "good_kiss": "goodkiss",
-    "bad_kiss": "badkiss",
-    "pair_match": "match",
-    "pair_mismatch": "wrongmatch",
-    "card_drop": "snapback",
-}
 
 
 def _mark_button_dirty(btn) -> None:
     btn.needs_refresh = True
 
 
-def _emit_sfx(game_state, key: str) -> None:
-    if hasattr(sound_event, "play_sfx"):
-        sound_event.play_sfx(game_state, SFX_KEY_MAP.get(key, key))
-
-
 def _ensure_state_list(mapping: dict, btn, default_pressed: bool = False) -> list[bool]:
     state = mapping.get(btn)
     if not isinstance(state, list) or len(state) < 4:
         state = [False, False, default_pressed, False]
-    mapping[btn] = state
+        mapping[btn] = state
     btn.state = state
     return state
 
@@ -62,8 +46,8 @@ def _snap_card_home(card) -> None:
     if hasattr(card, "snapback"):
         card.snapback()
         return
-    homex = getattr(card, "homex", card.rect.centerx)
-    homey = getattr(card, "homey", card.rect.centery)
+    homex = getattr(card, "homex", getattr(card, "rect").centerx)
+    homey = getattr(card, "homey", getattr(card, "rect").centery)
     card.posx = homex
     card.posy = homey
     _sync_card_rect(card)
@@ -134,70 +118,74 @@ def _get_panel_slot_rects(game_state) -> list[tuple[int, int, pygame.Rect, objec
     return rects
 
 
-def _start_pointer_spin(game_state) -> None:
+def _snapback_unlocked(game_state) -> None:
     panel = getattr(game_state, "panel", None)
     slots = getattr(panel, "slots", None)
-    panel_states = getattr(panel, "states", None)
-    if isinstance(slots, list):
-        for r_idx, row in enumerate(slots):
-            if not isinstance(row, list):
-                continue
-            row_state = (
-                panel_states[r_idx]
-                if isinstance(panel_states, list) and r_idx < len(panel_states)
-                else 0
-            )
-            if row_state == 2:
-                continue
-            changed = False
-            for c_idx, occupant in enumerate(row):
-                if occupant is None or getattr(occupant, "locked", False):
-                    continue
+    states = getattr(panel, "states", None)
+    if not isinstance(slots, list):
+        return
+
+    for r_idx, row in enumerate(slots):
+        if not isinstance(row, list):
+            continue
+        row_state = (
+            states[r_idx]
+            if isinstance(states, list) and r_idx < len(states)
+            else 0
+        )
+        if row_state == 2:
+            continue
+
+        for c_idx, occupant in enumerate(row):
+            if occupant is not None and not getattr(occupant, "locked", False):
                 row[c_idx] = None
                 _snap_card_home(occupant)
-                changed = True
-            if changed:
-                _recompute_row_state(panel, r_idx)
+        _recompute_row_state(panel, r_idx)
 
+
+def _start_pointer_spin(game_state) -> None:
+    if _autosolve_lock(game_state):
+        return
     pointer = getattr(game_state, "pointer", None)
     if pointer is None:
         return
+    _snapback_unlocked(game_state)
+    game_state.input_locked = True
+    pointer.hovered = False
     pointer.spinning = True
     pointer.spin_speed = random.uniform(480.0, 720.0)
     pointer.spin_remaining = random.uniform(1.0, 1.8)
-    _emit_sfx(game_state, "pointer")
+    sound_event.emit_sfx(game_state, "pointer")
 
 
 def _resolve_pointer_spin(game_state) -> None:
     current_spinner = getattr(game_state, "current_spinner", None)
-    all_cards = _iter_cards(game_state)
-    if not all_cards:
-        return
-
-    unlocked_cards = [c for c in all_cards if not getattr(c, "locked", False)]
-    pool = unlocked_cards if unlocked_cards else all_cards
-
-    # Avoid landing on the current spinner card when another option exists
-    candidates = [c for c in pool if c is not current_spinner]
-    if not candidates and current_spinner is not None:
-        candidates = [c for c in all_cards if c is not current_spinner]
-    if not candidates:
-        candidates = pool
-
-    chosen = random.choice(candidates)
-    game_state.pointed_card = chosen
-    game_state.pointed_character = chosen
-    _add_tally(game_state, values.INC_SPIN)
-    game_state.timer_hard("debug")
-
+    cards = [
+        c
+        for c in _iter_cards(game_state)
+        if not getattr(c, "locked", False) and c is not current_spinner
+    ]
+    if not cards:
+        cards = [c for c in _iter_cards(game_state) if c is not current_spinner]
+    if not cards:
+        cards = [c for c in _iter_cards(game_state) if not getattr(c, "locked", False)]
+    if not cards:
+        cards = _iter_cards(game_state)
+    if cards:
+        chosen = random.choice(cards)
+        game_state.pointed_card = chosen
+        game_state.pending_spinner = chosen
+        game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
+        if hasattr(game_state, "timer_hard"):
+            game_state.timer_hard("debug")
 
 def _autosolve_lock(game_state) -> bool:
     panel = getattr(game_state, "panel", None)
     states = getattr(panel, "states", None)
     if not isinstance(states, list):
         return False
-    solved_count = sum(1 for s in states if s == 2)
-    return solved_count >= 3
+    solved_pairs = sum(1 for state in states if state == 2)
+    return solved_pairs >= 3
 
 
 def _check_win_condition(game_state) -> None:
@@ -214,146 +202,118 @@ def _check_win_condition(game_state) -> None:
         scene.load(3, game_state)
 
 
-def _get_valid_pairs(panel, game_state) -> set[tuple[int, int]]:
-  valid: set[tuple[int, int]] = set()
-  solve_list = getattr(panel, "solve", None)
-  if isinstance(solve_list, (list, tuple, set)):
-    for pair in solve_list:
-      if isinstance(pair, (list, tuple)) and len(pair) >= 2:
-        a, b = pair[0], pair[1]
-        if a is not None and b is not None:
-          valid.add((min(a, b), max(a, b)))
-
-  deck_pairs = getattr(getattr(game_state, "deck", None), "pairs", None)
-  if isinstance(deck_pairs, (list, tuple, set)):
-    for pair in deck_pairs:
-      if isinstance(pair, (list, tuple)) and len(pair) >= 2:
-        a, b = pair[0], pair[1]
-        if a is not None and b is not None:
-          valid.add((min(a, b), max(a, b)))
-
-  return valid
-
-
 def _evaluate_pair_row(
     panel,
     r_idx: int,
     slot_rects_by_row: dict[int, list[tuple[int, pygame.Rect]]],
     game_state,
-) -> bool:
-  row = panel.slots[r_idx]
-  if len(row) < 2 or row[0] is None or row[1] is None:
-    _recompute_row_state(panel, r_idx)
-    return False
-
-  card_a, card_b = row[0], row[1]
-  id_a = getattr(card_a, "id", getattr(card_a, "card_id", None))
-  id_b = getattr(card_b, "id", getattr(card_b, "card_id", None))
-  pair_tuple = (
-      (min(id_a, id_b), max(id_a, id_b))
-      if id_a is not None and id_b is not None
-      else None
-  )
-
-  valid_pairs = _get_valid_pairs(panel, game_state)
-  is_valid_pair = pair_tuple is not None and pair_tuple in valid_pairs
-
-  if is_valid_pair:
-    panel.states[r_idx] = 2
-    row_rects = dict(slot_rects_by_row.get(r_idx, []))
-    for c_idx, c_card in ((0, card_a), (1, card_b)):
-      pos = (
-          row_rects[c_idx].center
-          if c_idx in row_rects
-          else (c_card.posx, c_card.posy)
-      )
-      if hasattr(c_card, "panel_lock"):
-        c_card.panel_lock(r_idx, pos)
-      else:
-        c_card.locked = True
-        c_card.selected = False
-        c_card.posx, c_card.posy = pos
-        _sync_card_rect(c_card)
-    _emit_sfx(game_state, "pair_match")
-    return True
-
-  row[0] = None
-  row[1] = None
-  panel.states[r_idx] = 0
-  for c_card in (card_a, card_b):
-    c_card.locked = False
-    _snap_card_home(c_card)
-  _emit_sfx(game_state, "pair_mismatch")
-  return False
-
-
-def _drop_selected_character(pos, game_state) -> None:
-  card = getattr(game_state, "selected_character", None)
-  if card is None:
-    return
-
-  placed = False
-  panel = getattr(game_state, "panel", None)
-  slots = getattr(panel, "slots", None)
-  slot_rects = _get_panel_slot_rects(game_state)
-
-  if isinstance(slots, list):
-    rects_by_row: dict[int, list[tuple[int, pygame.Rect]]] = {}
-    for r_idx, c_idx, rect, _cell in slot_rects:
-      rects_by_row.setdefault(r_idx, []).append((c_idx, rect))
-
-    for r_idx, c_idx, rect, occupant in slot_rects:
-      panel_states = getattr(panel, "states", None)
-      row_state = (
-          panel_states[r_idx]
-          if isinstance(panel_states, list) and r_idx < len(panel_states)
-          else 0
-      )
-      if (
-          rect.inflate(16, 16).collidepoint(pos)
-          and occupant is None
-          and row_state != 2
-      ):
-        slots[r_idx][c_idx] = card
-        if hasattr(card, "panel_drop"):
-          card.panel_drop(r_idx, rect.center)
-        else:
-          card.posx, card.posy = rect.center
-          _sync_card_rect(card)
-
-        pair_complete = (
-            len(slots[r_idx]) >= 2
-            and slots[r_idx][0] is not None
-            and slots[r_idx][1] is not None
-        )
+) -> None:
+    row = panel.slots[r_idx]
+    if len(row) < 2 or row[0] is None or row[1] is None:
         _recompute_row_state(panel, r_idx)
-        solved = _evaluate_pair_row(panel, r_idx, rects_by_row, game_state)
+        return
 
-        if pair_complete and not solved:
-          game_state.tally = (
-              getattr(game_state, "tally", 0) + values.INC_GUESS
-          )
+    card_a, card_b = row[0], row[1]
+    id_a = getattr(card_a, "id", None)
+    id_b = getattr(card_b, "id", None)
+    pair_tuple = (min(id_a, id_b), max(id_a, id_b)) if id_a is not None and id_b is not None else None
 
-        placed = True
-        break
+    solve_pairs = getattr(panel, "solve", []) or []
+    valid_pairs = {
+        (min(pair[0], pair[1]), max(pair[0], pair[1]))
+        for pair in solve_pairs
+        if isinstance(pair, (tuple, list)) and len(pair) >= 2
+    }
+    card_match_a = getattr(card_a, "match", None)
+    card_match_b = getattr(card_b, "match", None)
+    is_valid_match = pair_tuple is not None and (
+        pair_tuple in valid_pairs
+        or (card_match_a is not None and tuple(card_match_a) == pair_tuple)
+        or (card_match_b is not None and tuple(card_match_b) == pair_tuple)
+    )
 
-  if not placed:
-    _snap_card_home(card)
-    _emit_sfx(game_state, "card_drop")
+    if is_valid_match:
+        panel.states[r_idx] = 2
+        row_rects = dict(slot_rects_by_row.get(r_idx, []))
+        for c_idx, c_card in ((0, card_a), (1, card_b)):
+            pos = row_rects[c_idx].center if c_idx in row_rects else (c_card.posx, c_card.posy)
+            if hasattr(c_card, "panel_lock"):
+                c_card.panel_lock(r_idx, pos)
+            else:
+                c_card.locked = True
+                c_card.selected = False
+                c_card.posx, c_card.posy = pos
+                _sync_card_rect(c_card)
 
-  card.selected = False
-  game_state.selected_character = None
-  game_state.selected_card = None
-  _check_win_condition(game_state)
+        if getattr(game_state, "current_spinner", None) in (card_a, card_b):
+            active_cards = [c for c in _iter_cards(game_state) if not getattr(c, "locked", False)]
+            new_spinner = random.choice(active_cards) if active_cards else None
+            game_state.current_spinner = new_spinner
+            game_state.pending_spinner = None
+            game_state.pointed_card = new_spinner
+            if new_spinner is not None and hasattr(game_state, "timer_soft"):
+                game_state.timer_soft("silence")
+
+        sound_event.emit_sfx(game_state, "match")
+    else:
+        game_state.tally = getattr(game_state, "tally", 0) + values.INC_GUESS
+        row[0] = None
+        row[1] = None
+        panel.states[r_idx] = 0
+        for c_card in (card_a, card_b):
+            c_card.locked = False
+            _snap_card_home(c_card)
+        sound_event.emit_sfx(game_state, "wrongmatch")
 
 
+def _drop_selected_card(pos, game_state) -> None:
+    card = getattr(game_state, "selected_card", None)
+    if card is None:
+        return
 
+    placed = False
+    panel = getattr(game_state, "panel", None)
+    slots = getattr(panel, "slots", None)
+    slot_rects = _get_panel_slot_rects(game_state)
 
-def _add_tally(game_state, amount: int) -> None:
-  current = getattr(game_state, "tally", 0)
-  game_state.tally = min(MAX_TALLY, current + amount)
+    if isinstance(slots, list):
+        rects_by_row: dict[int, list[tuple[int, pygame.Rect]]] = {}
+        for r_idx, c_idx, rect, _cell in slot_rects:
+            rects_by_row.setdefault(r_idx, []).append((c_idx, rect))
+
+        for r_idx, c_idx, rect, occupant in slot_rects:
+            panel_states = getattr(panel, "states", None)
+            row_state = (
+                panel_states[r_idx]
+                if isinstance(panel_states, list) and r_idx < len(panel_states)
+                else 0
+            )
+            if rect.collidepoint(pos) and occupant is None and row_state != 2:
+                slots[r_idx][c_idx] = card
+                if hasattr(card, "panel_drop"):
+                    card.panel_drop(r_idx, rect.center)
+                else:
+                    card.posx, card.posy = rect.center
+                    _sync_card_rect(card)
+
+                _recompute_row_state(panel, r_idx)
+                _evaluate_pair_row(panel, r_idx, rects_by_row, game_state)
+                placed = True
+                break
+
+    if not placed:
+        _snap_card_home(card)
+        sound_event.emit_sfx(game_state, "snapback")
+
+    game_state.selected_card = None
+    _check_win_condition(game_state)
+
 
 def _update_pointed_card(pos, game_state) -> None:
+    selected = getattr(game_state, "selected_card", None)
+    if selected is not None:
+        game_state.hovered_card = selected
+        return
     hovered = None
     for card in reversed(_iter_cards(game_state)):
         if hasattr(card, "rect") and card.rect.collidepoint(pos):
@@ -363,14 +323,24 @@ def _update_pointed_card(pos, game_state) -> None:
 
 
 def _handle_mouse_motion(pos, game_state) -> None:
-    card = getattr(game_state, "selected_character", None)
+    card = getattr(game_state, "selected_card", None)
     if card is not None and not getattr(game_state, "input_locked", False):
         ox, oy = getattr(card, "drag_offset", (0, 0))
         card.posx = pos[0] + ox
         card.posy = pos[1] + oy
         _sync_card_rect(card)
+
     elif game_state.scene_id == 2:
-        _update_pointed_card(pos, game_state)
+            _update_pointed_card(pos, game_state)
+            pointer = getattr(game_state, "pointer", None)
+            if pointer is not None:
+                pointer.hovered = (
+                    not getattr(game_state, "input_locked", False)
+                    and not _autosolve_lock(game_state)
+                    and not getattr(pointer, "spinning", False)
+                    and hasattr(pointer, "rect")
+                    and pointer.rect.collidepoint(pos)
+                )
 
     for btn in list(game_state.buttons.keys()):
         state = _ensure_state_list(game_state.buttons, btn)
@@ -402,30 +372,9 @@ def _trigger_hud_action(btn, state, game_state) -> None:
     name = getattr(btn, "name", None)
 
     if func == 4 or name == "sfx":
-        if hasattr(sound_event, "toggle_sfx"):
-            enabled = sound_event.toggle_sfx(game_state)
-        else:
-            enabled = not bool(
-                getattr(game_state, "sfx_enabled", getattr(game_state, "sfx_on", True))
-            )
-        game_state.sfx_enabled = enabled
-        game_state.sfx_on = enabled
-        state[IDX_PRESSED] = enabled
-        btn.state = list(state)
-        _mark_button_dirty(btn)
-
+        sound_event.toggle_sfx(game_state, btn, state)
     elif func == 5 or name in ("music", "bgm"):
-        if hasattr(sound_event, "toggle_bgm"):
-            enabled = sound_event.toggle_bgm(game_state)
-        else:
-            enabled = not bool(
-                getattr(game_state, "bgm_on", getattr(game_state, "bgm_enabled", True))
-            )
-        game_state.bgm_on = enabled
-        game_state.bgm_enabled = enabled
-        state[IDX_PRESSED] = enabled
-        btn.state = list(state)
-        _mark_button_dirty(btn)
+        sound_event.toggle_bgm(game_state, btn, state)
 
 
 def _handle_hud_down(pos, game_state) -> bool:
@@ -458,7 +407,7 @@ def _handle_hud_up(pos, game_state) -> bool:
 
 def _execute_button_action(btn, state, game_state) -> None:
     func = getattr(btn, "func", None)
-    _emit_sfx(game_state, "button_click")
+    sound_event.emit_sfx(game_state, "click")
 
     if func == 0:  # Quit
         game_state.running = False
@@ -471,7 +420,10 @@ def _execute_button_action(btn, state, game_state) -> None:
         game_state.reset_round()
         scene.load(2, game_state)
 
-    elif func == 4 or func == 5:  # BGM / SFX
+    elif func == 4:  # BGM
+        _trigger_hud_action(btn, state, game_state)
+
+    elif func == 5:  # SFX
         _trigger_hud_action(btn, state, game_state)
 
     elif func == 6 and game_state.scene_id == 1:  # Rules (Scene 1 only)
@@ -482,59 +434,50 @@ def _execute_button_action(btn, state, game_state) -> None:
 
 
 def _handle_mouse_down(pos, game_state) -> None:
-  # MUCK
-  if (
-      getattr(game_state, "debug", False)
-      and game_state.scene_id == 2
-      and pygame.Rect(16, 16, 110, 36).collidepoint(pos)
-  ):
-    scene.load(3, game_state)
-    return
-  # MUCK
-
-  if _handle_hud_down(pos, game_state):
-    return
-
-  for btn in list(game_state.buttons.keys()):
-    if btn.rect.collidepoint(pos):
-      state = _ensure_state_list(game_state.buttons, btn)
-      state[IDX_HOVER] = True
-      state[IDX_CLICKED] = True
-      _mark_button_dirty(btn)
-      return
-
-  if (
-      game_state.scene_id == 2
-      and not getattr(game_state, "input_locked", False)
-      and not _autosolve_lock(game_state)
-  ):
-    pointer = getattr(game_state, "pointer", None)
+    # MUCK
     if (
-        pointer is not None
-        and hasattr(pointer, "rect")
-        and pointer.rect.collidepoint(pos)
-        and not getattr(pointer, "spinning", False)
+        getattr(game_state, "debug", False)
+        and game_state.scene_id == 2
+        and pygame.Rect(16, 16, 110, 36).collidepoint(pos)
     ):
-      _start_pointer_spin(game_state)
-      return
-
-  if game_state.scene_id == 2 and not getattr(
-      game_state, "input_locked", False
-  ):
-    for card in reversed(_iter_cards(game_state)):
-      if getattr(card, "locked", False):
-        continue
-      if hasattr(card, "rect") and card.rect.collidepoint(pos):
-        card.selected = True
-        game_state.selected_character = card
-        game_state.selected_card = card
-        card.drag_offset = (
-            card.rect.centerx - pos[0],
-            card.rect.centery - pos[1],
-        )
-        _vacate_card_from_slots(card, game_state)
-        _emit_sfx(game_state, "card_pick")
+        scene.load(3, game_state)
         return
+    # MUCK
+
+    if _handle_hud_down(pos, game_state):
+        return
+
+    for btn in list(game_state.buttons.keys()):
+        if btn.rect.collidepoint(pos):
+            state = _ensure_state_list(game_state.buttons, btn)
+            state[IDX_HOVER] = True
+            state[IDX_CLICKED] = True
+            _mark_button_dirty(btn)
+            return
+
+    if game_state.scene_id == 2 and not getattr(game_state, "input_locked", False):
+        pointer = getattr(game_state, "pointer", None)
+        if (
+            pointer is not None
+            and hasattr(pointer, "rect")
+            and pointer.rect.collidepoint(pos)
+            and not getattr(pointer, "spinning", False)
+        ):
+            _start_pointer_spin(game_state)
+            return
+
+    for card in reversed(_iter_cards(game_state)):
+        if getattr(card, "locked", False):
+            continue
+        if hasattr(card, "rect") and card.rect.collidepoint(pos):
+            game_state.selected_card = card
+            card.drag_offset = (
+                card.rect.centerx - pos[0],
+                card.rect.centery - pos[1],
+            )
+            _vacate_card_from_slots(card, game_state)
+            sound_event.emit_sfx(game_state, "card")
+            return
 
 
 def _handle_mouse_up(pos, game_state) -> None:
@@ -552,8 +495,8 @@ def _handle_mouse_up(pos, game_state) -> None:
                 _execute_button_action(btn, state, game_state)
             return
 
-    if game_state.scene_id == 2 and getattr(game_state, "selected_character", None) is not None:
-        _drop_selected_character(pos, game_state)
+    if game_state.scene_id == 2 and getattr(game_state, "selected_card", None) is not None:
+        _drop_selected_card(pos, game_state)
 
 
 def handle_event(event: pygame.event.Event, game_state) -> None:
@@ -568,25 +511,29 @@ def handle_event(event: pygame.event.Event, game_state) -> None:
 
 
 def _update_timers(dt: float, game_state) -> None:
-    frame_step = max(
-        1,
-        round(
-            dt * game_state.REFERENCE_FPS
-            if hasattr(game_state, "REFERENCE_FPS")
-            else dt * 60.0
-        ),
-    )
+    frame_step = max(1, round(dt * game_state.REFERENCE_FPS if hasattr(game_state, "REFERENCE_FPS") else dt * 60.0))
 
     hard_frames = getattr(game_state, "hard_timer_frames", 0)
     if hard_frames > 0:
         game_state.hard_timer_frames = max(0, hard_frames - frame_step)
         if game_state.hard_timer_frames == 0:
             game_state.input_locked = False
-            pointed = getattr(game_state, "pointed_card", None)
-            if pointed is not None:
-                game_state.current_spinner = pointed
+            if getattr(game_state, "hard_timer_sec", 0.0) <= 0.0:
+                pending = getattr(game_state, "pending_spinner", None)
+                if pending is not None:
+                    game_state.current_spinner = pending
+                    game_state.pending_spinner = None
+                game_state.pointed_card = None
+
+    if getattr(game_state, "hard_timer_sec", 0.0) > 0.0:
+        game_state.hard_timer_sec = max(0.0, game_state.hard_timer_sec - dt)
+        if game_state.hard_timer_sec == 0.0 and getattr(game_state, "hard_timer_frames", 0) == 0:
+            game_state.input_locked = False
+            pending = getattr(game_state, "pending_spinner", None)
+            if pending is not None:
+                game_state.current_spinner = pending
+                game_state.pending_spinner = None
             game_state.pointed_card = None
-            game_state.pointed_character = None
 
     soft_frames = getattr(game_state, "soft_timer_frames", 0)
     if soft_frames > 0:

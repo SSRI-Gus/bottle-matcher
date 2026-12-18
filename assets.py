@@ -231,6 +231,7 @@ def preload():
     fonts = {
         "ui": _load_font(ASSETS_DIR / "fonts" / "FunBlob.ttf", 28),
         "gametext": _load_font(ASSETS_DIR / "fonts" / "Audex-Regular.ttf", 28),
+        "gametext_small": _load_font(ASSETS_DIR / "fonts" / "Audex-Regular.ttf", 16),
     }
 
     audio = {
@@ -245,6 +246,7 @@ def preload():
         "snapback": _load_sound(ASSETS_DIR / "audio" / "bm_snapback.ogg"),
         "win": _load_sound(ASSETS_DIR / "audio" / "bm_win.ogg"),
         "wrongmatch": _load_sound(ASSETS_DIR / "audio" / "bm_wrongmatch.ogg"),
+        "kissing" : _load_sound(ASSETS_DIR / "audio" / "bm_kissing.ogg")
     }
 
     return {

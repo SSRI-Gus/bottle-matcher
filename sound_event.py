@@ -3,10 +3,29 @@ import pygame
 import assets
 
 
+
+
+
+def emit_sfx(game_state, key: str, volume: float | None = None) -> None:
+    if not is_sfx_enabled(game_state):
+        return
+
+    sound = assets.audio.get(key)
+    if sound is None and isinstance(getattr(game_state, "assets", None), dict):
+        sound = game_state.assets.get("audio", {}).get(key)
+
+    if sound is not None:
+        if volume is not None:
+            sound.set_volume(volume)
+        sound.play()
+
+
+
+
 def init_audio(game_state=None, bgm_volume: float = 0.5, sfx_volume: float = 0.7) -> bool:
     if not pygame.mixer.get_init():
         try:
-            pygame.mixer.init()
+            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
         except pygame.error:
             if game_state is not None:
                 game_state.bgm_on = False
@@ -45,7 +64,27 @@ def init_audio(game_state=None, bgm_volume: float = 0.5, sfx_volume: float = 0.7
     return True
 
 
-def toggle_bgm(game_state) -> bool:
+def toggle_sfx(game_state, btn=None, state=None) -> bool:
+    current = bool(getattr(game_state, "sfx_enabled", getattr(game_state, "sfx_on", True)))
+    enabled = not current
+
+    game_state.sfx_enabled = enabled
+    game_state.sfx_on = enabled
+
+    target_volume = float(getattr(game_state, "sfx_volume", 0.7)) if enabled else 0.0
+    for name, sound in assets.audio.items():
+        if name != "bgm" and sound is not None:
+            sound.set_volume(target_volume)
+
+    _sync_audio_button(game_state, 4, enabled)
+    if btn is not None and isinstance(state, list) and len(state) >= 3:
+        state[2] = enabled
+        btn.state = list(state)
+        btn.needs_refresh = True
+    return enabled
+
+
+def toggle_bgm(game_state, btn=None, state=None) -> bool:
     current = bool(
         getattr(game_state, "bgm_on", getattr(game_state, "bgm_enabled", True))
     )
@@ -72,23 +111,10 @@ def toggle_bgm(game_state) -> bool:
             pygame.mixer.music.pause()
 
     _sync_audio_button(game_state, 5, enabled)
-    return enabled
-
-
-def toggle_sfx(game_state) -> bool:
-    current = bool(getattr(game_state, "sfx_enabled", getattr(game_state, "sfx_on", True)))
-    enabled = not current
-
-    game_state.sfx_enabled = enabled
-    game_state.sfx_on = enabled
-
-
-    target_volume = float(getattr(game_state, "sfx_volume", 0.7)) if enabled else 0.0
-    for name, sound in assets.audio.items():
-        if name != "bgm" and sound is not None:
-            sound.set_volume(target_volume)
-
-    _sync_audio_button(game_state, 4, enabled)
+    if btn is not None and isinstance(state, list) and len(state) >= 3:
+        state[2] = enabled
+        btn.state = list(state)
+        btn.needs_refresh = True
     return enabled
 
 
