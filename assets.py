@@ -2,6 +2,8 @@ from pathlib import Path
 
 import pygame
 
+import values
+
 BASE_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = BASE_DIR / "assets"
 PORTRAIT_COLS = 9        # Total columns on bm_32singles.png (col 8 is unused)
@@ -13,11 +15,23 @@ HUD_COLS = 4
 HUD_ROWS = 2          # Rows 0..2 for func 4..6
 RULEBOX_COLS = 1
 RULEBOX_ROWS = 2  # Row 0 (visual row 1): idle, Row 1 (visual row 2): hovered
+POINTER_COLS = 1
+POINTER_ROWS = 2  # Row 0: idle, Row 1: hovered/second cell
 
 images: dict[str, pygame.Surface] = {}
 fonts: dict[str, pygame.font.Font] = {}
 audio: dict[str, pygame.mixer.Sound | None] = {}
 anchors: dict[str, pygame.Rect] = {}
+
+
+
+
+def slice_pointer(hovered: bool) -> pygame.Surface | None:
+    sheet = images.get("pointer")
+    if sheet is None:
+        return None
+    row = 1 if hovered else 0
+    return _slice_cell(sheet, col=0, row=row, cols=POINTER_COLS, rows=POINTER_ROWS)
 
 def _resolve_asset_path(image_path: str | Path) -> Path:
     path = Path(image_path)
@@ -56,8 +70,7 @@ def create_backdrop(
     backdrop.fill(fallback_color)
     return backdrop
 
-import pygame
-import values
+
 
 
 #### STATIC RECTR POSITIONING #####
@@ -94,8 +107,7 @@ def _build_static_anchors(fallback: tuple[int, int] = (600, 414)) -> dict[str, p
 
 
 ########## SLICE SPRITES ################
-# Button function IDs:
-# 0: Quit, 1: Return, 2: Play, 3: Replay, 4: bgm, 5: sfx, 6: rules
+
 
 
 def _get_state_column(state: list[bool], func: int) -> int:
@@ -115,8 +127,7 @@ def _get_state_column(state: list[bool], func: int) -> int:
     return 0
 
 
-# Button function IDs:
-# 0: Quit, 1: Return, 2: Play, 3: Replay, 4: sfx, 5: bgm, 6: rules
+
 
 def _get_sheet_and_row(func: int) -> tuple[pygame.Surface | None, int, int, int]:
     if func < 4:
@@ -178,8 +189,7 @@ def slice_portrait(portrait: int) -> pygame.Surface:
 
     return _slice_cell(sheet, col, row, PORTRAIT_COLS, PORTRAIT_ROWS)
 
-def cards_draw(screen: pygame.Surface, card) -> None:
-    screen.blit(card.surf, card.rect)
+
 
 
 
@@ -230,7 +240,7 @@ def preload():
 
     fonts = {
         "ui": _load_font(ASSETS_DIR / "fonts" / "FunBlob.ttf", 28),
-        "gametext": _load_font(ASSETS_DIR / "fonts" / "Audex-Regular.ttf", 28),
+        "gametext": _load_font(ASSETS_DIR / "fonts" / "Audex-Regular.ttf", 26),
         "gametext_small": _load_font(ASSETS_DIR / "fonts" / "Audex-Regular.ttf", 16),
     }
 

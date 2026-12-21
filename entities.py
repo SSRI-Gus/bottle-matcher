@@ -1,3 +1,4 @@
+import math
 import random
 
 import pygame
@@ -7,11 +8,11 @@ import game_state  # noqa: F401
 import values
 
 _USED_PORTRAITS: set = set()
-
+_USED_NAMES: set[str] = set()
 
 def reset_used_portraits() -> None:
     _USED_PORTRAITS.clear()
-
+    _USED_NAMES.clear()
 
 def pick_unique_portrait(portraits):
     if not portraits:
@@ -27,6 +28,18 @@ def pick_unique_portrait(portraits):
 
 
 
+def _pick_unique_name(names: list[str]) -> str:
+    if not names:
+        return ""
+    available = [n for n in names if n not in _USED_NAMES]
+    if not available:
+        _USED_NAMES.clear()
+        available = list(names)
+    picked = random.choice(available)
+    _USED_NAMES.add(picked)
+    return picked
+
+
 class Card:
     def __init__(self, card_id, match_pair, likes_tuple, image=None, portraits=None):
             self.id = card_id
@@ -39,12 +52,13 @@ class Card:
                 self.gender = random.choice([0, 1])
 
             # 0: female, 1: male
+            # 0: female, 1: male
             if self.gender == 0:
-                self.name = values.NAMES[random.randint(0, 24)]
-                picked = pick_unique_portrait(list(range(1, 17)))
+                        self.name = _pick_unique_name(values.NAMES[0:25])
+                        picked = pick_unique_portrait(list(range(1, 17)))
             else:
-                self.name = values.NAMES[random.randint(25, 49)]
-                picked = pick_unique_portrait(list(range(17, 33)))
+                        self.name = _pick_unique_name(values.NAMES[25:50])
+                        picked = pick_unique_portrait(list(range(17, 33)))
 
             self.portrait: int = picked if isinstance(picked, int) else 1
 
@@ -152,36 +166,57 @@ class Panel:
 
 
 
+
+
+
 class Pointer:
-    def __init__(self):
-            self.homex, self.homey = values.get_coord("center", (600, 414))
+        def __init__(self):
+            self.homex, self.homey = values.get_coord(
+                "pointer", values.get_coord("center", (600, 414))
+            )
             self.posx = self.homex
             self.posy = self.homey
             self.angle = 0.0
             self.momentum = 0.0
             self.spin_speed = 0.0
             self.spin_remaining = 0.0
+            self.spin_duration = 0.0
+            self.spin_start_angle = 0.0
+            self.spin_target_angle = 0.0
+            self.spin_total_delta = 0.0
+            self.spin_target_card = None
             self.spinning = False
+            self.hovered = False
             self.state = 0
             self.surf = assets.images.get("pointer")
             self.image = self.surf
-            if self.surf is not None:
-                self.rect = self.surf.get_rect(center=(int(round(self.posx)), int(round(self.posy))))  # noqa: RUF046
+
+            center = (int(round(self.posx)), int(round(self.posy)))  # noqa: RUF046
+            slice_fn = getattr(assets, "slice_pointer", None)
+            cell_surf = slice_fn(False) if callable(slice_fn) else None
+
+            if isinstance(cell_surf, pygame.Surface):
+                            self.rect = cell_surf.get_rect(center=center)
+            elif isinstance(self.surf, pygame.Surface):
+                            cell_rect = self.surf.get_rect()
+                            cell_rect.height = max(1, cell_rect.height // 2)
+                            self.rect = cell_rect
+                            self.rect.center = center
             else:
-                self.rect = pygame.Rect(0, 0, 48, 48)
-                self.rect.center = (int(round(self.posx)), int(round(self.posy)))  # noqa: RUF046
+                            self.rect = pygame.Rect(0, 0, 48, 48)
+                            self.rect.center = center
+
+            self.display_rect = self.rect.copy()
 
 
-    def snap_slip(self, deck_cards):
-        sector = int((self.angle % 360) // 45)  # 0..7
-        for step in range(8):
-            idx = (sector + step) % 8
-            card_id = idx + 1
-            card = deck_cards.get(card_id)
-            if card is not None and not card.locked:
-                self.angle = idx * 45
-                return card
-        return None
+
+
+        def _angle_to_card(self, card) -> float:
+                dx = getattr(card, "homex", self.homex) - self.homex
+                dy = getattr(card, "homey", self.homey) - self.homey
+                # 0° = up (12 o'clock), increasing clockwise
+                deg = (math.degrees(math.atan2(dx, -dy)) + 90.0) % 360.0
+                return deg
 
 
 class Button:

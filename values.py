@@ -14,12 +14,13 @@ NAMES = [
 ]
 
 COORD = {
-    "sfx_button": (1158, 20),
-    "bgm_button": (1174, 20),
+    "sfx_button": (1110, 36),
+    "bgm_button": (1166, 36),
     "loscorebox": (160, 54),
     "rulebox": (160, 136),
     "title_card": (600, 320),
     "center": (600, 414),
+    "pointer": (600, 425),
     "center_button": (600, 670),
     "corner_button": (1037, 725),
 
@@ -55,9 +56,9 @@ COORD = {
 TIME = {
 "tick" : 1,
 "beat" : 12,
-"comma" : 30,
-"pause": 45,
-"silence": 90,
+"comma" : 45,
+"pause": 90,
+"silence": 150,
 "debug": 300,
 }
 

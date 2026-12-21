@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pygame
 
+import values
+
 BASE_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = BASE_DIR / "assets"
 PORTRAIT_COLS = 9        # Total columns on bm_32singles.png (col 8 is unused)
@@ -14,11 +16,23 @@ HUD_COLS = 4
 HUD_ROWS = 2          # Rows 0..2 for func 4..6
 RULEBOX_COLS = 1
 RULEBOX_ROWS = 2  # Row 0 (visual row 1): idle, Row 1 (visual row 2): hovered
+POINTER_COLS = 1
+POINTER_ROWS = 2  # Row 0: idle, Row 1: hovered/second cell
 
 images: dict[str, pygame.Surface] = {}
 fonts: dict[str, pygame.font.Font] = {}
 audio: dict[str, pygame.mixer.Sound | None] = {}
 anchors: dict[str, pygame.Rect] = {}
+
+
+
+
+def slice_pointer(hovered: bool) -> pygame.Surface | None:
+    sheet = images.get("pointer")
+    if sheet is None:
+        return None
+    row = 1 if hovered else 0
+    return _slice_cell(sheet, col=0, row=row, cols=POINTER_COLS, rows=POINTER_ROWS)
 
 def _resolve_asset_path(image_path: str | Path) -> Path:
     path = Path(image_path)
@@ -57,8 +71,7 @@ def create_backdrop(
     backdrop.fill(fallback_color)
     return backdrop
 
-import pygame
-import values
+
 
 
 #### STATIC RECTR POSITIONING #####
@@ -95,8 +108,7 @@ def _build_static_anchors(fallback: tuple[int, int] = (600, 414)) -> dict[str, p
 
 
 ########## SLICE SPRITES ################
-# Button function IDs:
-# 0: Quit, 1: Return, 2: Play, 3: Replay, 4: bgm, 5: sfx, 6: rules
+
 
 
 def _get_state_column(state: list[bool], func: int) -> int:
@@ -116,8 +128,7 @@ def _get_state_column(state: list[bool], func: int) -> int:
     return 0
 
 
-# Button function IDs:
-# 0: Quit, 1: Return, 2: Play, 3: Replay, 4: sfx, 5: bgm, 6: rules
+
 
 def _get_sheet_and_row(func: int) -> tuple[pygame.Surface | None, int, int, int]:
     if func < 4:
@@ -179,8 +190,7 @@ def slice_portrait(portrait: int) -> pygame.Surface:
 
     return _slice_cell(sheet, col, row, PORTRAIT_COLS, PORTRAIT_ROWS)
 
-def cards_draw(screen: pygame.Surface, card) -> None:
-    screen.blit(card.surf, card.rect)
+
 
 
 
@@ -231,7 +241,7 @@ def preload():
 
     fonts = {
         "ui": _load_font(ASSETS_DIR / "fonts" / "FunBlob.ttf", 28),
-        "gametext": _load_font(ASSETS_DIR / "fonts" / "Audex-Regular.ttf", 28),
+        "gametext": _load_font(ASSETS_DIR / "fonts" / "Audex-Regular.ttf", 26),
         "gametext_small": _load_font(ASSETS_DIR / "fonts" / "Audex-Regular.ttf", 16),
     }
 
@@ -415,6 +425,7 @@ def debug_panel_solutions(screen: pygame.Surface, game_state) -> None:
 
 
 # ===== entities.py =====
+import math
 import random
 
 import pygame
@@ -424,11 +435,11 @@ import game_state  # noqa: F401
 import values
 
 _USED_PORTRAITS: set = set()
-
+_USED_NAMES: set[str] = set()
 
 def reset_used_portraits() -> None:
     _USED_PORTRAITS.clear()
-
+    _USED_NAMES.clear()
 
 def pick_unique_portrait(portraits):
     if not portraits:
@@ -444,6 +455,18 @@ def pick_unique_portrait(portraits):
 
 
 
+def _pick_unique_name(names: list[str]) -> str:
+    if not names:
+        return ""
+    available = [n for n in names if n not in _USED_NAMES]
+    if not available:
+        _USED_NAMES.clear()
+        available = list(names)
+    picked = random.choice(available)
+    _USED_NAMES.add(picked)
+    return picked
+
+
 class Card:
     def __init__(self, card_id, match_pair, likes_tuple, image=None, portraits=None):
             self.id = card_id
@@ -456,12 +479,13 @@ class Card:
                 self.gender = random.choice([0, 1])
 
             # 0: female, 1: male
+            # 0: female, 1: male
             if self.gender == 0:
-                self.name = values.NAMES[random.randint(0, 24)]
-                picked = pick_unique_portrait(list(range(1, 17)))
+                        self.name = _pick_unique_name(values.NAMES[0:25])
+                        picked = pick_unique_portrait(list(range(1, 17)))
             else:
-                self.name = values.NAMES[random.randint(25, 49)]
-                picked = pick_unique_portrait(list(range(17, 33)))
+                        self.name = _pick_unique_name(values.NAMES[25:50])
+                        picked = pick_unique_portrait(list(range(17, 33)))
 
             self.portrait: int = picked if isinstance(picked, int) else 1
 
@@ -569,36 +593,57 @@ class Panel:
 
 
 
+
+
+
 class Pointer:
-    def __init__(self):
-            self.homex, self.homey = values.get_coord("center", (600, 414))
+        def __init__(self):
+            self.homex, self.homey = values.get_coord(
+                "pointer", values.get_coord("center", (600, 414))
+            )
             self.posx = self.homex
             self.posy = self.homey
             self.angle = 0.0
             self.momentum = 0.0
             self.spin_speed = 0.0
             self.spin_remaining = 0.0
+            self.spin_duration = 0.0
+            self.spin_start_angle = 0.0
+            self.spin_target_angle = 0.0
+            self.spin_total_delta = 0.0
+            self.spin_target_card = None
             self.spinning = False
+            self.hovered = False
             self.state = 0
             self.surf = assets.images.get("pointer")
             self.image = self.surf
-            if self.surf is not None:
-                self.rect = self.surf.get_rect(center=(int(round(self.posx)), int(round(self.posy))))  # noqa: RUF046
+
+            center = (int(round(self.posx)), int(round(self.posy)))  # noqa: RUF046
+            slice_fn = getattr(assets, "slice_pointer", None)
+            cell_surf = slice_fn(False) if callable(slice_fn) else None
+
+            if isinstance(cell_surf, pygame.Surface):
+                            self.rect = cell_surf.get_rect(center=center)
+            elif isinstance(self.surf, pygame.Surface):
+                            cell_rect = self.surf.get_rect()
+                            cell_rect.height = max(1, cell_rect.height // 2)
+                            self.rect = cell_rect
+                            self.rect.center = center
             else:
-                self.rect = pygame.Rect(0, 0, 48, 48)
-                self.rect.center = (int(round(self.posx)), int(round(self.posy)))  # noqa: RUF046
+                            self.rect = pygame.Rect(0, 0, 48, 48)
+                            self.rect.center = center
+
+            self.display_rect = self.rect.copy()
 
 
-    def snap_slip(self, deck_cards):
-        sector = int((self.angle % 360) // 45)  # 0..7
-        for step in range(8):
-            idx = (sector + step) % 8
-            card_id = idx + 1
-            card = deck_cards.get(card_id)
-            if card is not None and not card.locked:
-                self.angle = idx * 45
-                return card
-        return None
+
+
+        def _angle_to_card(self, card) -> float:
+                dx = getattr(card, "homex", self.homex) - self.homex
+                dy = getattr(card, "homey", self.homey) - self.homey
+                # 0° = up (12 o'clock), increasing clockwise
+                deg = (math.degrees(math.atan2(dx, -dy)) + 90.0) % 360.0
+                return deg
 
 
 class Button:
@@ -674,6 +719,378 @@ class Updatables:
             item.update(*args, **kwargs)
 
 
+# ===== flow.py =====
+# ===== flow.py =====
+import scene
+import sound_event
+import values
+
+_ROLLIN_CARD_IDS: tuple[int, ...] = tuple(range(1, 9))
+
+
+_ROLLIN_STEPS = (
+    ("silence_lips", "silence"),
+    ("starting_round", "comma"),
+    ("welcoming_guests", "comma"),
+    *((f"deal_card_{cid}", "beat") for cid in _ROLLIN_CARD_IDS),
+    ("spinner_gap", "pause"),
+    ("announce_spinner", "debug"),
+)
+
+_KISS_STEPS: tuple[tuple[str, str], ...] = (
+    ("announce_pointed", "debug"),
+    ("kissing_cards", "debug"),
+    ("lips_sfx", "debug"),
+    ("result_gate", "debug"),
+    ("handoff", "debug"),
+)
+
+_WIN_ROLL_STEPS: tuple[tuple[str, str], ...] = (
+    ("congrats", "silence"),
+    ("solved_msg", "comma"),
+    ("tally_val", "comma"),
+    ("new_record", "comma"),
+    ("thanks", "beat"),
+)
+
+_FLOW_STEPS: dict[str, tuple[tuple[str, str], ...]] = {
+    "rollin": _ROLLIN_STEPS,
+    "kiss": _KISS_STEPS,
+    "win_roll": _WIN_ROLL_STEPS,
+}
+
+
+def _start_flow(
+    game_state,
+    kind: str,
+    steps: tuple[tuple[str, str], ...],
+) -> None:
+    game_state.flow_kind = kind
+    game_state.flow_steps = steps
+    game_state.flow_step_idx = 0
+    game_state.flow_timer_frames = 0
+    game_state.flow_phase = None
+    _enter_flow_step(game_state, 0)
+
+
+def start_scene2_rollin(game_state) -> None:
+    import scene
+
+    game_state.pointer_visible = False
+    game_state.input_locked = True
+    game_state.kiss_lips_cell = 1
+    game_state.kiss_hearts = {}
+    game_state.rollin_card_id = None
+    game_state.rollin_phase = None
+    game_state.rollin_timer_frames = 0
+    scene._carousel_clear(game_state)
+    _start_flow(game_state, "rollin", _ROLLIN_STEPS)
+
+
+def start_kiss_flow(game_state) -> None:
+    spinner = getattr(game_state, "current_spinner", None)
+    pointed = getattr(game_state, "pointed_card", None)
+    game_state.kiss_snapshot = (spinner, pointed)
+    game_state.kiss_hearts = {}
+    game_state.kiss_lips_cell = None
+    game_state.kiss_good = None
+    game_state.kiss_upgraded = False
+    game_state.pending_spinner = None
+    game_state.input_locked = True
+    _start_flow(game_state, "kiss", _KISS_STEPS)
+
+
+def start_win_roll(game_state) -> None:
+    game_state.input_locked = True
+    game_state.win_icons_active = True
+    _start_flow(game_state, "win_roll", _WIN_ROLL_STEPS)
+
+
+def _enter_flow_step(game_state, step_idx: int) -> None:
+    kind_raw = getattr(game_state, "flow_kind", None)
+    kind = kind_raw if isinstance(kind_raw, str) else None
+    raw_steps = getattr(game_state, "flow_steps", None)
+    steps: tuple[tuple[str, str], ...] = (
+            raw_steps
+            if isinstance(raw_steps, tuple)
+            else (_FLOW_STEPS.get(kind, ()) if kind is not None else ())
+        )
+
+    if step_idx >= len(steps):
+        _finish_flow(game_state, kind)
+        return
+
+    phase, time_key = steps[step_idx]
+    frames = values.TIME.get(time_key, 30)
+    game_state.flow_step_idx = step_idx
+    game_state.flow_phase = phase
+    game_state.flow_timer_frames = frames
+
+    if kind == "rollin":
+        _enter_rollin_step(game_state, phase)
+    elif kind == "kiss":
+        _enter_kiss_step(game_state, phase)
+    elif kind == "win_roll":
+        _enter_win_roll_step(game_state, phase)
+
+
+def _enter_rollin_step(game_state, phase: str) -> None:
+
+
+    white = (245, 245, 250)
+    blue = scene.BLUE_COLOR
+    game_state.rollin_phase = phase
+
+    if phase == "silence_lips":
+        game_state.kiss_lips_cell = 1
+        game_state.rollin_card_id = None
+    elif phase == "starting_round":
+        game_state.kiss_lips_cell = None
+        scene._carousel_set(game_state, "Starting new round:", "textN", font_key="gametext", color=white)
+    elif phase == "welcoming_guests":
+        scene._carousel_set(game_state, "Welcoming guests", "textN", font_key="gametext", color=white)
+    elif phase.startswith("deal_card_"):
+        cid = int(phase.rsplit("_", 1)[-1])
+        game_state.rollin_card_id = cid
+        revealed = getattr(game_state, "rollin_revealed_ids", None)
+        if not isinstance(revealed, set):
+            revealed = set()
+            game_state.rollin_revealed_ids = revealed
+        revealed.add(cid)
+
+        card = getattr(getattr(game_state, "deck", None), "deck", {}).get(cid)
+        name = getattr(card, "name", "")
+        sound_event.emit_sfx(game_state, "card")
+        scene._carousel_set(game_state, f"{name}", "textN", font_key="gametext_small", color=white)
+    elif phase == "announce_spinner":
+        game_state.rollin_card_id = None
+        spinner = getattr(game_state, "current_spinner", None)
+        s_name = getattr(spinner, "name", "")
+        scene._carousel_set(
+            game_state,
+            f"{s_name} is the spinner.",
+            "textN",
+            font_key="gametext",
+            color=white,
+            runs=[(s_name, blue), (" is the spinner.", white)],
+        )
+
+
+def _exit_flow_step(game_state, kind: str | None, phase: str | None) -> None:
+    if kind == "rollin" and phase and phase.startswith("deal_card_"):
+        cid = int(phase.rsplit("_", 1)[-1])
+        card = getattr(getattr(game_state, "deck", None), "deck", {}).get(cid)
+        if card is not None and hasattr(card, "snapback"):
+            card.snapback()
+        game_state.rollin_card_id = None
+
+
+def _finish_flow(game_state, kind: str | None) -> None:
+    game_state.flow_kind = None
+    game_state.flow_steps = ()
+    game_state.flow_step_idx = 0
+    game_state.flow_phase = None
+    game_state.flow_timer_frames = 0
+
+    if kind == "rollin":
+        _finish_rollin(game_state)
+    elif kind == "kiss":
+        _finish_kiss(game_state)
+    elif kind == "win_roll":
+        game_state.input_locked = False
+
+
+
+
+def _finish_rollin(game_state) -> None:
+
+
+    game_state.rollin_phase = None
+    game_state.rollin_timer_frames = 0
+    game_state.rollin_card_id = None
+    game_state.kiss_lips_cell = None
+    scene._carousel_clear(game_state)
+
+    spinner = getattr(game_state, "current_spinner", None)
+    if spinner is not None:
+        s_name = getattr(spinner, "name", "")
+        white = (245, 245, 250)
+        scene._carousel_set(
+            game_state,
+            f"{s_name} is the spinner.",
+            "text1",
+            font_key="gametext",
+            color=white,
+            runs=[(s_name, scene.BLUE_COLOR), (" is the spinner.", white)],
+        )
+    game_state.input_locked = False
+
+
+def _enter_kiss_step(game_state, phase: str) -> None:
+
+    import sound_event
+
+    spinner, pointed = game_state.kiss_snapshot
+    game_state.kiss_phase = phase
+
+    white = (245, 245, 250)
+    blue = scene.BLUE_COLOR
+
+    if phase == "announce_pointed" and pointed is not None:
+        p_name = getattr(pointed, "name", "")
+        scene._carousel_set(
+            game_state,
+            f"the bottle assigned {p_name}",
+            "textN",
+            color=white,
+            runs=[("the bottle assigned ", white), (p_name, blue)],
+        )
+    elif phase == "kissing_cards":
+        s_name = getattr(spinner, "name", "")
+        p_name = getattr(pointed, "name", "")
+        scene._carousel_set(
+            game_state,
+            f"{s_name} and {p_name} are kissing",
+            "textN",
+            color=white,
+            runs=[(s_name, blue), (" and ", white), (p_name, blue), (" are kissing", white)],
+        )
+        game_state.kiss_hearts = {
+            cid: 3 for cid in (getattr(spinner, "id", None), getattr(pointed, "id", None)) if cid is not None
+        }
+    elif phase == "lips_sfx":
+        sound_event.emit_sfx(game_state, "kissing")
+        game_state.kiss_lips_cell = 2
+    elif phase == "result_gate":
+        game_state.kiss_lips_cell = None
+        s_likes = getattr(spinner, "likes", ()) or ()
+        p_likes = getattr(pointed, "likes", ()) or ()
+        s_id = getattr(spinner, "id", None)
+        p_id = getattr(pointed, "id", None)
+        is_good = (p_id in s_likes) or (s_id in p_likes)
+        game_state.kiss_good = is_good
+        sound_event.emit_sfx(game_state, "goodkiss" if is_good else "badkiss")
+        label = "It was a GOOD KISS" if is_good else "It was a BAD KISS"
+        color = (80, 220, 120) if is_good else (235, 85, 85)
+        scene._carousel_set(game_state, label, "textN", color=color)
+        cell = 4 if is_good else 1
+        game_state.kiss_hearts = {cid: cell for cid in (s_id, p_id) if cid is not None}
+    elif phase == "handoff":
+        active_spinner = game_state.current_spinner if game_state.kiss_upgraded else pointed
+        name = getattr(active_spinner, "name", "")
+        scene._carousel_set(
+            game_state,
+            f"{name} is now the spinner.",
+            "textN",
+            color=white,
+            runs=[(name, blue), (" is now the spinner.", white)],
+        )
+
+
+def _finish_kiss(game_state) -> None:
+
+
+    _, pointed = game_state.kiss_snapshot
+    game_state.kiss_phase = None
+    game_state.kiss_timer_frames = 0
+    game_state.kiss_hearts = {}
+    game_state.kiss_lips_cell = None
+    scene._carousel_clear(game_state)
+
+    white = (245, 245, 250)
+    blue = scene.BLUE_COLOR
+
+    if pointed is not None:
+        game_state.current_spinner = pointed
+        game_state.kiss_upgraded = True
+        p_name = getattr(pointed, "name", "")
+        scene._carousel_set(
+            game_state,
+            f"{p_name} is the spinner.",
+            "text1",
+            color=white,
+            runs=[(p_name, blue), (" is the spinner.", white)],
+        )
+    game_state.pending_spinner = None
+    game_state.pointed_card = None
+    game_state.input_locked = False
+
+
+def _enter_win_roll_step(game_state, phase: str) -> None:
+
+
+
+
+    white = (245, 245, 250)
+    blue = scene.BLUE_COLOR
+    gold = scene.GOLD_COLOR
+
+    if phase == "congrats":
+        sound_event.emit_sfx(game_state, "win")
+        scene._carousel_set(
+            game_state,
+            "CONGRATULATIONS!",
+            "text1",
+            font_key="ui",
+            color=blue,
+        )
+    elif phase == "solved_msg":
+        scene._carousel_set(
+            game_state,
+            "All matches solved with a Tally of:",
+            "textN",
+            font_key="gametext",
+            color=white,
+        )
+    elif phase == "tally_val":
+        scene._carousel_set(
+            game_state,
+            f"{getattr(game_state, 'tally', 0)}",
+            "textN",
+            font_key="ui",
+            color=blue,
+        )
+    elif phase == "new_record":
+        if getattr(game_state, "new_record", False):
+            sound_event.emit_sfx(game_state, "match")
+            scene._carousel_set(
+                game_state,
+                "A NEW RECORD!",
+                "textN",
+                font_key="ui",
+                color=gold,
+            )
+        else:
+            game_state.flow_timer_frames = 0
+    elif phase == "thanks":
+        scene._carousel_set(
+            game_state,
+            "Thank you for playing!",
+            "textN",
+            font_key="ui",
+            color=white,
+        )
+
+
+def step_flows(frame_step: int, game_state) -> None:
+    kind = getattr(game_state, "flow_kind", None)
+    if kind is None:
+        return
+
+    rem = max(0, getattr(game_state, "flow_timer_frames", 0) - frame_step)
+    game_state.flow_timer_frames = rem
+    if kind == "kiss":
+        game_state.kiss_timer_frames = rem
+    elif kind == "rollin":
+        game_state.rollin_timer_frames = rem
+
+    if rem == 0:
+        phase = getattr(game_state, "flow_phase", None)
+        _exit_flow_step(game_state, kind, phase)
+        next_idx = getattr(game_state, "flow_step_idx", 0) + 1
+        _enter_flow_step(game_state, next_idx)
+
+
 # ===== game_state.py =====
 import json
 import random
@@ -706,7 +1123,15 @@ class GameState:
         self.rules_width = 0
         self.rules_height = 0
         self.assets = {}
-
+        self.text_carousel: list[dict[str, object] | None] = [None, None, None, None]
+        self.text_cursor = 0
+        self.kiss_phase: str | None = None
+        self.kiss_timer_frames: int = 0
+        self.kiss_snapshot: tuple[object, object] = (None, None)
+        self.kiss_hearts: dict[int, int] = {}       # card_id -> 1-based cell index (1..4)
+        self.kiss_lips_cell: int | None = None       # 1-based cell index (1..2) or None
+        self.kiss_good: bool | None = None
+        self.kiss_upgraded: bool = False
         self.hard_timer_sec = 0.0
         self.soft_timer_sec = 0.0
         self.hard_timer_frames = 0
@@ -727,15 +1152,18 @@ class GameState:
         self.pointed_card = None
         self.selected_card = None
         self.hovered_card = None
-
+        self.win_icons_active = False
         self.deck = entities.Deck()
         self.panel = entities.Panel(self.deck.pairs)
         self.pointer = entities.Pointer()
         self.pointer.spinning = False
         self.pointer.angle = 0.0
+        self.pointer_visible = False
 
         card_pool = list(self.deck.deck.values())
         self.current_spinner = random.choice(card_pool) if card_pool else None
+        if self.current_spinner is not None and hasattr(self.pointer, "_angle_to_card"):
+                    self.pointer.angle = float(self.pointer._angle_to_card(self.current_spinner)) % 360.0
 
     def reset_round(self):
         self.reset()
@@ -939,6 +1367,7 @@ import random
 
 import pygame
 
+import flow
 import scene
 import sound_event
 import values
@@ -947,6 +1376,8 @@ IDX_HOVER = 0
 IDX_CLICKED = 1
 IDX_PRESSED = 2
 IDX_OPEN = 3
+
+##### BUTTONS AND CARDS HELPERS #####
 
 
 def _mark_button_dirty(btn) -> None:
@@ -958,7 +1389,7 @@ def _ensure_state_list(mapping: dict, btn, default_pressed: bool = False) -> lis
     if not isinstance(state, list) or len(state) < 4:
         state = [False, False, default_pressed, False]
         mapping[btn] = state
-    btn.state = state
+        btn.state = state
     return state
 
 
@@ -1077,7 +1508,23 @@ def _snapback_unlocked(game_state) -> None:
             if occupant is not None and not getattr(occupant, "locked", False):
                 row[c_idx] = None
                 _snap_card_home(occupant)
-        _recompute_row_state(panel, r_idx)
+                _recompute_row_state(panel, r_idx)
+
+
+##### POINTER HELPERS #####
+
+_SPIN_DURATION_SEC = 3.0
+_SPIN_TURNS_RANGE = (4, 6)  # full rotations added before landing
+
+
+def _pick_pointer_target(game_state):
+    current_spinner = getattr(game_state, "current_spinner", None)
+    cards = [
+        c
+        for c in _iter_cards(game_state)
+        if not getattr(c, "locked", False) and c is not current_spinner
+    ]
+    return random.choice(cards) if cards else None
 
 
 def _start_pointer_spin(game_state) -> None:
@@ -1086,35 +1533,52 @@ def _start_pointer_spin(game_state) -> None:
     pointer = getattr(game_state, "pointer", None)
     if pointer is None:
         return
+
+    chosen = _pick_pointer_target(game_state)
+    if chosen is None:
+        return
+
     _snapback_unlocked(game_state)
     game_state.input_locked = True
+
+    start_angle = float(getattr(pointer, "angle", 0.0)) % 360.0
+    target_angle = pointer._angle_to_card(chosen) % 360.0
+    delta_to_target = (target_angle - start_angle) % 360.0
+    turns = random.randint(*_SPIN_TURNS_RANGE)
+    total_delta = turns * 360.0 + delta_to_target
+
     pointer.hovered = False
     pointer.spinning = True
-    pointer.spin_speed = random.uniform(480.0, 720.0)
-    pointer.spin_remaining = random.uniform(1.0, 1.8)
+    pointer.spin_target_card = chosen
+    pointer.spin_duration = _SPIN_DURATION_SEC
+    pointer.spin_remaining = _SPIN_DURATION_SEC
+    pointer.spin_start_angle = start_angle
+    pointer.spin_target_angle = target_angle
+    pointer.spin_total_delta = total_delta
+
     sound_event.emit_sfx(game_state, "pointer")
 
 
 def _resolve_pointer_spin(game_state) -> None:
-    current_spinner = getattr(game_state, "current_spinner", None)
-    cards = [
-        c
-        for c in _iter_cards(game_state)
-        if not getattr(c, "locked", False) and c is not current_spinner
-    ]
-    if not cards:
-        cards = [c for c in _iter_cards(game_state) if c is not current_spinner]
-    if not cards:
-        cards = [c for c in _iter_cards(game_state) if not getattr(c, "locked", False)]
-    if not cards:
-        cards = _iter_cards(game_state)
-    if cards:
-        chosen = random.choice(cards)
-        game_state.pointed_card = chosen
-        game_state.pending_spinner = chosen
-        game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
-        if hasattr(game_state, "timer_hard"):
-            game_state.timer_hard("debug")
+    pointer = getattr(game_state, "pointer", None)
+    chosen = getattr(pointer, "spin_target_card", None) if pointer is not None else None
+    if chosen is None:
+        chosen = _pick_pointer_target(game_state)
+    if chosen is None:
+        game_state.input_locked = False
+        return
+
+    # Lock exact final angle (matches end of ease curve)
+    if pointer is not None:
+        pointer.angle = float(getattr(pointer, "spin_target_angle", pointer.angle)) % 360.0
+        pointer.spin_target_card = None
+
+    game_state.pointed_card = chosen
+    game_state.pending_spinner = chosen
+    game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
+    game_state.input_locked = True
+    game_state.kiss_delay_frames = values.TIME.get("debug", 150)
+
 
 def _autosolve_lock(game_state) -> bool:
     panel = getattr(game_state, "panel", None)
@@ -1183,13 +1647,16 @@ def _evaluate_pair_row(
                 _sync_card_rect(c_card)
 
         if getattr(game_state, "current_spinner", None) in (card_a, card_b):
-            active_cards = [c for c in _iter_cards(game_state) if not getattr(c, "locked", False)]
-            new_spinner = random.choice(active_cards) if active_cards else None
-            game_state.current_spinner = new_spinner
-            game_state.pending_spinner = None
-            game_state.pointed_card = new_spinner
-            if new_spinner is not None and hasattr(game_state, "timer_soft"):
-                game_state.timer_soft("silence")
+            active_kiss = getattr(game_state, "kiss_phase", None) is not None
+            if not active_kiss and getattr(game_state, "current_spinner", None) in (card_a, card_b):
+                active_cards = [c for c in _iter_cards(game_state) if not getattr(c, "locked", False)]
+                new_spinner = random.choice(active_cards) if active_cards else None
+                game_state.current_spinner = new_spinner
+
+                if new_spinner is not None:
+                    scene._set_spinner_text1(game_state, new_spinner)
+                game_state.pending_spinner = None
+                game_state.pointed_card = new_spinner
 
         sound_event.emit_sfx(game_state, "match")
     else:
@@ -1259,6 +1726,9 @@ def _update_pointed_card(pos, game_state) -> None:
     game_state.hovered_card = hovered
 
 
+##### PLAYER INPUT HELPERS AND LOGIC ######
+
+
 def _handle_mouse_motion(pos, game_state) -> None:
     card = getattr(game_state, "selected_card", None)
     if card is not None and not getattr(game_state, "input_locked", False):
@@ -1268,16 +1738,16 @@ def _handle_mouse_motion(pos, game_state) -> None:
         _sync_card_rect(card)
 
     elif game_state.scene_id == 2:
-            _update_pointed_card(pos, game_state)
-            pointer = getattr(game_state, "pointer", None)
-            if pointer is not None:
-                pointer.hovered = (
-                    not getattr(game_state, "input_locked", False)
-                    and not _autosolve_lock(game_state)
-                    and not getattr(pointer, "spinning", False)
-                    and hasattr(pointer, "rect")
-                    and pointer.rect.collidepoint(pos)
-                )
+        _update_pointed_card(pos, game_state)
+        pointer = getattr(game_state, "pointer", None)
+        if pointer is not None:
+            pointer.hovered = (
+                not getattr(game_state, "input_locked", False)
+                and not _autosolve_lock(game_state)
+                and not getattr(pointer, "spinning", False)
+                and hasattr(pointer, "rect")
+                and pointer.rect.collidepoint(pos)
+            )
 
     for btn in list(game_state.buttons.keys()):
         state = _ensure_state_list(game_state.buttons, btn)
@@ -1308,6 +1778,7 @@ def _trigger_hud_action(btn, state, game_state) -> None:
     func = getattr(btn, "func", None)
     name = getattr(btn, "name", None)
 
+    sound_event.emit_sfx(game_state, "click")
     if func == 4 or name == "sfx":
         sound_event.toggle_sfx(game_state, btn, state)
     elif func == 5 or name in ("music", "bgm"):
@@ -1357,7 +1828,7 @@ def _execute_button_action(btn, state, game_state) -> None:
         game_state.reset_round()
         scene.load(2, game_state)
 
-    elif func == 4:  # BGM
+    elif func == 4:  # BGM # noqa: SIM114
         _trigger_hud_action(btn, state, game_state)
 
     elif func == 5:  # SFX
@@ -1448,36 +1919,55 @@ def handle_event(event: pygame.event.Event, game_state) -> None:
 
 
 def _update_timers(dt: float, game_state) -> None:
-    frame_step = max(1, round(dt * game_state.REFERENCE_FPS if hasattr(game_state, "REFERENCE_FPS") else dt * 60.0))
+    frame_step = max(
+        1,
+        round(
+            dt * game_state.REFERENCE_FPS
+            if hasattr(game_state, "REFERENCE_FPS")
+            else dt * 60.0
+        ),
+    )
+
+    flow.step_flows(frame_step, game_state)
+
+    delay_frames = getattr(game_state, "kiss_delay_frames", 0)
+    if delay_frames > 0 and getattr(game_state, "flow_kind", None) != "kiss":
+        rem_delay = max(0, delay_frames - frame_step)
+        game_state.kiss_delay_frames = rem_delay
+        if rem_delay == 0:
+            flow.start_kiss_flow(game_state)
 
     hard_frames = getattr(game_state, "hard_timer_frames", 0)
     if hard_frames > 0:
         game_state.hard_timer_frames = max(0, hard_frames - frame_step)
         if game_state.hard_timer_frames == 0:
             game_state.input_locked = False
-            if getattr(game_state, "hard_timer_sec", 0.0) <= 0.0:
-                pending = getattr(game_state, "pending_spinner", None)
-                if pending is not None:
-                    game_state.current_spinner = pending
-                    game_state.pending_spinner = None
-                game_state.pointed_card = None
+            if getattr(game_state, "kiss_phase", None) is None:  # noqa: SIM102
+                if hard_frames == 0 and getattr(game_state, "hard_timer_sec", 0.0) <= 0.0:
+                    pending = getattr(game_state, "pending_spinner", None)
+                    if pending is not None:
+                        game_state.current_spinner = pending
+                        game_state.pending_spinner = None
+                        game_state.pointed_card = None
 
     if getattr(game_state, "hard_timer_sec", 0.0) > 0.0:
         game_state.hard_timer_sec = max(0.0, game_state.hard_timer_sec - dt)
-        if game_state.hard_timer_sec == 0.0 and getattr(game_state, "hard_timer_frames", 0) == 0:
+        if (
+            game_state.hard_timer_sec == 0.0
+            and getattr(game_state, "hard_timer_frames", 0) == 0
+            and getattr(game_state, "kiss_phase", None) is None
+        ):
             game_state.input_locked = False
             pending = getattr(game_state, "pending_spinner", None)
             if pending is not None:
                 game_state.current_spinner = pending
                 game_state.pending_spinner = None
-            game_state.pointed_card = None
+                game_state.pointed_card = None
 
     soft_frames = getattr(game_state, "soft_timer_frames", 0)
     if soft_frames > 0:
         game_state.soft_timer_frames = max(0, soft_frames - frame_step)
 
-    if getattr(game_state, "hard_timer_sec", 0.0) > 0.0:
-        game_state.hard_timer_sec = max(0.0, game_state.hard_timer_sec - dt)
     if getattr(game_state, "soft_timer_sec", 0.0) > 0.0:
         game_state.soft_timer_sec = max(0.0, game_state.soft_timer_sec - dt)
 
@@ -1487,17 +1977,21 @@ def update(dt: float, game_state) -> None:
 
     pointer = getattr(game_state, "pointer", None)
     if pointer is not None and getattr(pointer, "spinning", False):
-        speed = getattr(pointer, "spin_speed", 540.0)
-        remaining = getattr(pointer, "spin_remaining", 0.0)
-        pointer.angle = (getattr(pointer, "angle", 0.0) + speed * dt) % 360.0
-        remaining -= dt
+        duration = max(0.001, getattr(pointer, "spin_duration", _SPIN_DURATION_SEC))
+        remaining = max(0.0, getattr(pointer, "spin_remaining", 0.0) - dt)
         pointer.spin_remaining = remaining
+
+        u = 1.0 - (remaining / duration)
+        eased = 1.0 - (1.0 - u) * (1.0 - u)
+        start_angle = getattr(pointer, "spin_start_angle", 0.0)
+        delta = getattr(pointer, "spin_total_delta", 0.0)
+        pointer.angle = (start_angle + delta * eased) % 360.0
+
         if remaining <= 0.0:
             pointer.spinning = False
             pointer.spin_remaining = 0.0
+            pointer.spin_speed = 0.0
             _resolve_pointer_spin(game_state)
-
-    scene.update(dt, game_state)
 
 
 # ===== scene.py =====
@@ -1509,8 +2003,10 @@ import pygame
 import assets
 import debug
 import entities
+import flow
 import values
 from entities import Button
+
 
 FUNC_QUIT = 0
 FUNC_RETURN = 1
@@ -1519,8 +2015,16 @@ FUNC_REPLAY = 3
 FUNC_BGM = 5
 FUNC_SFX = 4
 FUNC_RULES = 6
+HUD_FUNCS = {FUNC_BGM, FUNC_SFX}  # 4: sfx, 5: bgm
+_HUD_SCALE = 2.0
 
-HUD_FUNCS = {FUNC_BGM, FUNC_SFX}  # 4: bgm, 5: sfx
+
+def _scale_hud_surface(surf: pygame.Surface, func: int) -> pygame.Surface:
+    if func not in HUD_FUNCS:
+        return surf
+    w = max(1, int(round(surf.get_width() * _HUD_SCALE)))  # noqa: RUF046
+    h = max(1, int(round(surf.get_height() * _HUD_SCALE)))  # noqa: RUF046
+    return pygame.transform.scale(surf, (w, h))
 
 
 def _make_button(
@@ -1537,9 +2041,13 @@ def _make_button(
 
     sprite = assets.slice_button(func, state)
 
+    sprite = assets.slice_button(func, state)
+
     if sprite is None:
-        sprite = pygame.Surface((120, 48), pygame.SRCALPHA)
-        sprite.fill((80, 90, 110))
+            sprite = pygame.Surface((120, 48), pygame.SRCALPHA)
+            sprite.fill((80, 90, 110))
+
+    sprite = _scale_hud_surface(sprite, func)
 
     rect = sprite.get_rect(midtop=pos) if func == FUNC_RULES else sprite.get_rect(center=pos)
     btn = Button(func=func, pos=pos, scene_id=scene_id, surf=sprite, rect=rect)
@@ -1569,16 +2077,196 @@ def _read_loscore_value(game_state) -> int:
     return 99
 
 
-############ LOAD SCENE ############
+############ CAROUSEL & TEXT HELPERS ############
+_CAROUSEL_BOX_W = 440
+_CAROUSEL_BOX_COLOR = (48, 36, 98, 180)  # indigo, ~180 alpha, no border
+_CAROUSEL_PAD_Y = 2
+_CAROUSEL_GAP_Y = 2
+
+
+def _carousel_clear(game_state) -> None:
+    game_state.text_carousel = [None, None, None, None]
+    game_state.text_cursor = 0
+
+
+def _carousel_set(
+    game_state,
+    text: str,
+    line: str = "textN",
+    *,
+    font_key: str = "gametext",
+    color: tuple[int, int, int] = (245, 245, 250),
+    anchor: str = "center",
+    runs: list[tuple[str, tuple[int, int, int]]] | None = None,
+) -> None:
+    slots: list[dict[str, object] | None] = getattr(game_state, "text_carousel", None)  # type: ignore[assignment]
+    if not isinstance(slots, list) or len(slots) != 4:
+        slots = [None, None, None, None]
+        game_state.text_carousel = slots
+
+    resolved_runs: list[tuple[str, tuple[int, int, int]]] = (
+        list(runs) if runs is not None else [(str(text), color)]
+    )
+
+    entry: dict[str, object] = {
+        "text": str(text),
+        "runs": resolved_runs,
+        "font_key": font_key,
+        "color": color,
+        "anchor": anchor,
+    }
+
+    if line in ("text1", "text2", "text3", "text4"):
+        idx = int(line[-1]) - 1
+        slots[idx] = entry
+        game_state.text_cursor = min(max(game_state.text_cursor, idx + 1), 4)
+        return
+
+    cursor = getattr(game_state, "text_cursor", 0)
+    if cursor < 4:
+        slots[cursor] = entry
+        game_state.text_cursor = cursor + 1
+    else:
+        slots[3] = slots[2]
+        slots[2] = slots[1]
+        slots[1] = slots[0]
+        slots[0] = entry
+        game_state.text_cursor = 1
+
+
+def _carousel_draw(screen: pygame.Surface, game_state) -> None:
+    slots = getattr(game_state, "text_carousel", None)
+    if not isinstance(slots, list):
+        return
+
+    white = (245, 245, 250)
+    rendered_rows: list[tuple[int, pygame.Surface, str, tuple[int, int]]] = []
+    max_box_h = 0
+
+    for idx, entry in enumerate(slots):
+        if entry is None:
+            continue
+
+        font_key = str(entry.get("font_key", "gametext"))
+        fallback_color = entry.get("color", white)
+        default_color = fallback_color if isinstance(fallback_color, tuple) else white
+        anchor = str(entry.get("anchor", "center"))
+        active_font = assets.fonts.get(font_key) or assets.fonts.get("ui") or pygame.font.SysFont(None, 26)
+
+        raw_runs = entry.get("runs")
+        if isinstance(raw_runs, list) and raw_runs:
+            segments: list[tuple[str, tuple[int, int, int]]] = [
+                (str(seg_text), seg_color if isinstance(seg_color, tuple) else default_color)
+                for seg_text, seg_color in raw_runs
+            ]
+        else:
+            segments = [(str(entry.get("text", "")), default_color)]
+
+        line_surf = _render_text_runs(active_font, segments)
+        max_h = line_surf.get_height()
+
+        coord = values.get_coord(f"text{idx + 1}", (600, 360 + idx * 30))
+        rendered_rows.append((idx, line_surf, anchor, coord))
+        max_box_h = max(max_box_h, max_h + _CAROUSEL_PAD_Y * 2)
+
+    if not rendered_rows:
+        return
+
+    step_y = max_box_h + _CAROUSEL_GAP_Y
+    base_y = rendered_rows[0][3][1]
+    box_surf = pygame.Surface((_CAROUSEL_BOX_W, max_box_h), pygame.SRCALPHA)
+    box_surf.fill(_CAROUSEL_BOX_COLOR)
+
+    for idx, line_surf, anchor, pos in rendered_rows:
+        center_x = int(round(pos[0]))  # noqa: RUF046
+        coord_y = int(round(pos[1]))  # noqa: RUF046
+        target_y = base_y + idx * step_y if idx > 0 and coord_y - base_y < step_y else coord_y
+
+        bg_rect = box_surf.get_rect(center=(center_x, target_y))
+        screen.blit(box_surf, bg_rect)
+
+        text_rect = line_surf.get_rect(**{anchor: (center_x, target_y)})
+        screen.blit(line_surf, text_rect)
+
+
+def _slice_strip_cell(sheet: pygame.Surface | None, cell_1based: int, cols: int) -> pygame.Surface | None:
+    if sheet is None or cols <= 0:
+        return None
+    idx = min(max(cell_1based - 1, 0), cols - 1)
+    cell_w = sheet.get_width() // cols
+    rect = pygame.Rect(idx * cell_w, 0, cell_w, sheet.get_height())
+    return sheet.subsurface(rect).copy()
+
+
+def _kiss_overlays_draw(screen: pygame.Surface, game_state) -> None:
+    hearts = getattr(game_state, "kiss_hearts", None) or {}
+    deck_cards = getattr(getattr(game_state, "deck", None), "deck", {}) or {}
+    heart_sheet = assets.images.get("icons")
+    for card_id, cell in hearts.items():
+        card = deck_cards.get(card_id)
+        surf = _slice_strip_cell(heart_sheet, cell, 6)
+        if card is not None and surf is not None and hasattr(card, "rect"):
+            screen.blit(surf, (card.rect.x - 12, card.rect.y - 12))
+
+    lips_cell = getattr(game_state, "kiss_lips_cell", None)
+    if lips_cell is not None:
+        lips_surf = _slice_strip_cell(assets.images.get("lips"), lips_cell, 2)
+        if lips_surf is not None:
+            pos = values.get_coord("center", (600, 414))
+            screen.blit(lips_surf, lips_surf.get_rect(center=pos))
+
+
+def _panel_lock_icons_draw(screen: pygame.Surface, game_state) -> None:
+    panel = getattr(game_state, "panel", None)
+    slots = getattr(panel, "slots", None)
+    states = getattr(panel, "states", None)
+    if not isinstance(slots, list) or not isinstance(states, list):
+        return
+
+    surf = _slice_strip_cell(assets.images.get("icons"), 1, 6)
+    if surf is None:
+        return
+
+    for r_idx, row in enumerate(slots):
+        if r_idx >= len(states) or states[r_idx] != 2 or not isinstance(row, list):
+            continue
+        for card in row:
+            if card is not None and hasattr(card, "rect"):
+                screen.blit(surf, (card.rect.x - 12, card.rect.y - 12))
+
+
+def _win_text1_icons_draw(screen: pygame.Surface, game_state) -> None:
+    if getattr(game_state, "scene_id", None) != 3:
+        return
+    if not getattr(game_state, "win_icons_active", False):
+        return
+    icon_surf = _slice_strip_cell(assets.images.get("icons"), 4, 6)  # cell 4: Plain
+    if icon_surf is None:
+        return
+    t1_x, t1_y = values.get_coord("text1", (600, 360))
+    half_box = _CAROUSEL_BOX_W // 2
+    pad_x = 8
+    screen.blit(
+        icon_surf,
+        icon_surf.get_rect(midright=(int(t1_x) - half_box - pad_x, int(t1_y))),
+    )
+    screen.blit(
+        icon_surf,
+        icon_surf.get_rect(midleft=(int(t1_x) + half_box + pad_x, int(t1_y))),
+    )
+
 
 def load(scene_id, game_state):
     game_state.scene_id = scene_id
     game_state.buttons.clear()
     game_state.rolldown_open = False
+    _carousel_clear(game_state)
+    if scene_id != 3:
+        game_state.win_icons_active = False
 
     if not game_state.hud_buttons:
-        sfx_btn = _make_button(4, "sfx_button", (1158, 20), scene_id)
-        bgm_btn = _make_button(5, "bgm_button", (1174, 20), scene_id)
+        sfx_btn = _make_button(FUNC_SFX, "sfx_button", (1158, 20), scene_id)
+        bgm_btn = _make_button(FUNC_BGM, "bgm_button", (1174, 20), scene_id)
         game_state.hud_buttons = {
             sfx_btn: [False, False, True, False],
             bgm_btn: [False, False, True, False],
@@ -1611,41 +2299,52 @@ def load(scene_id, game_state):
         game_state.loscore_text_pos = (int(round(base_x)), int(round(base_y)) + 20)  # noqa: RUF046
         game_state.loscore_value = _read_loscore_value(game_state)
 
+
     elif scene_id == 2:
         game_state.splash = assets.images["splash"]
-        return_btn = _make_button(1, "corner_button", (1037, 725), scene_id)
+        return_btn = _make_button(FUNC_RETURN, "corner_button", (1037, 725), scene_id)
         game_state.buttons = {return_btn: [False, False, False, False]}
 
         if getattr(game_state, "pointer", None) is None:
             game_state.pointer = entities.Pointer()
 
-        # debug._call_dump(game_state)
+        if (
+            getattr(game_state, "kiss_phase", None) is None
+            and getattr(game_state, "flow_kind", None) != "rollin"
+            and not getattr(game_state, "rollin_completed", False)
+        ):
+            game_state.rollin_revealed_ids = set()
+            game_state.pointer_visible = False
+            flow.start_scene2_rollin(game_state)
 
-        # debug.debug_scene2_pointer(game_state)
+
+
 
     elif scene_id == 3:
         game_state.splash = assets.images["splash"]
-        replay_btn = _make_button(3, "center_button", (600, 670), scene_id)
-        quit_btn = _make_button(0, "corner_button", (1037, 725), scene_id)
+        replay_btn = _make_button(FUNC_REPLAY, "center_button", (600, 670), scene_id)
+        quit_btn = _make_button(FUNC_QUIT, "corner_button", (1037, 725), scene_id)
         game_state.buttons = {
             replay_btn: [False, False, False, False],
             quit_btn: [False, False, False, False],
         }
+        flow.start_win_roll(game_state)
 
 
 def _refresh_button(btn, state) -> None:
     if not isinstance(state, list) or len(state) < 4:
         return
     if getattr(btn, "needs_refresh", False) or getattr(btn, "state", None) != state:
-        anchor = btn.rect.midtop if btn.func == 6 else btn.rect.center
+        anchor = btn.rect.midtop if btn.func == FUNC_RULES else btn.rect.center
         btn.state = list(state)
         sliced = assets.slice_button(btn.func, state)
         if sliced is not None:
+            sliced = _scale_hud_surface(sliced, btn.func)
             btn.image = sliced
             btn.surf = sliced
             btn.rect = (
                 btn.image.get_rect(midtop=anchor)
-                if btn.func == 6
+                if btn.func == FUNC_RULES
                 else btn.image.get_rect(center=anchor)
             )
         btn.needs_refresh = False
@@ -1679,8 +2378,15 @@ BLUE_COLOR = (90, 175, 255)
 
 def active_hilite(screen: pygame.Surface, game_state) -> None:
     hovered = getattr(game_state, "hovered_card", None) or getattr(game_state, "selected_card", None)
-    pointed = getattr(game_state, "pointed_card", None)
-    spinner = getattr(game_state, "current_spinner", None)
+    kiss_phase = getattr(game_state, "kiss_phase", None)
+
+    if kiss_phase is not None:
+        snap_spinner, snap_pointed = getattr(game_state, "kiss_snapshot", (None, None))
+        spinner = snap_spinner
+        pointed = snap_pointed
+    else:
+        pointed = getattr(game_state, "pointed_card", None)
+        spinner = getattr(game_state, "current_spinner", None)
 
     blue = (80, 175, 255)
     gold = (255, 220, 90)
@@ -1689,35 +2395,60 @@ def active_hilite(screen: pygame.Surface, game_state) -> None:
         if card is not None and card is not hovered and hasattr(card, "rect"):
             pygame.draw.rect(screen, blue, card.rect.inflate(6, 6), width=3)
 
-    if hovered is not None and hasattr(hovered, "rect"):
+    if hovered is not None and hasattr(hovered, "rect") and kiss_phase is None:
         pygame.draw.rect(screen, gold, hovered.rect.inflate(6, 6), width=3)
 
 
+def _set_spinner_text1(game_state, spinner) -> None:
+    if spinner is None:
+        return
+    s_name = getattr(spinner, "name", "")
+    white = (245, 245, 250)
+    _carousel_set(
+        game_state,
+        f"{s_name} is the spinner.",
+        "text1",
+        color=white,
+        runs=[(s_name, BLUE_COLOR), (" is the spinner.", white)],
+    )
+
+
+def _set_autosolve_text1(game_state) -> None:
+    white = (245, 245, 250)
+    _carousel_set(
+        game_state,
+        "Locked, awaiting resolution",
+        "text1",
+        font_key="gametext",
+        color=white,
+        runs=[("Locked, awaiting resolution", white)],
+    )
+
+
 def pointer_spinner(screen: pygame.Surface, game_state) -> None:
+    if getattr(game_state, "kiss_phase", None) is not None:
+        return
+
     pointer = getattr(game_state, "pointer", None)
     if pointer is None or not hasattr(pointer, "rect"):
         return
 
-    surf = getattr(pointer, "surf", None) or getattr(pointer, "image", None)
-    if surf is None:
-        surf = assets.images.get("pointer")
-    if surf is None:
-        return
-
-    angle = getattr(pointer, "angle", 0.0)
-    if angle:
-        rotated = pygame.transform.rotozoom(surf, -angle, 1.0)
-        rect = rotated.get_rect(center=pointer.rect.center)
-        screen.blit(rotated, rect)
-    else:
-        screen.blit(surf, pointer.rect)
-
-    if (
-        getattr(pointer, "hovered", False)
+    is_active = (
+        bool(getattr(pointer, "hovered", False))
         and not getattr(pointer, "spinning", False)
         and not getattr(game_state, "input_locked", False)
-    ):
-        pygame.draw.rect(screen, GOLD_COLOR, pointer.rect.inflate(6, 6), width=3)
+    )
+    cell_surf = assets.slice_pointer(is_active)
+    if cell_surf is None:
+        return
+
+    angle = float(getattr(pointer, "angle", 0.0)) % 360.0
+    rotated = pygame.transform.rotozoom(cell_surf, -angle, 1.0) if angle else cell_surf
+    display_rect = rotated.get_rect(center=pointer.rect.center)
+    screen.blit(rotated, display_rect)
+
+    if not getattr(pointer, "spinning", False) and not getattr(game_state, "input_locked", False):
+        pointer.display_rect = display_rect
 
 
 def button_state(screen: pygame.Surface, button, state) -> None:
@@ -1758,6 +2489,9 @@ def panel_slots_draw(screen: pygame.Surface, game_state) -> None:
             screen.blit(slot_surf, rect)
 
 
+
+
+
 def cards_draw(screen: pygame.Surface, game_state) -> None:
     deck = getattr(game_state, "deck", None)
     cards = getattr(deck, "deck", deck)
@@ -1775,11 +2509,13 @@ def cards_draw(screen: pygame.Surface, game_state) -> None:
         surf = getattr(card, "surf", None) or getattr(card, "image", None)
         if surf is not None and hasattr(card, "rect"):
             screen.blit(surf, card.rect)
+            _draw_card_name_tag(screen, card)
 
     if selected is not None:
         surf = getattr(selected, "surf", None) or getattr(selected, "image", None)
         if surf is not None and hasattr(selected, "rect"):
             screen.blit(surf, selected.rect)
+            _draw_card_name_tag(screen, selected)
 
 
 def draw_text(
@@ -1813,6 +2549,175 @@ def draw_text(
     screen.blit(rendered, rect)
 
 
+def _render_text_runs(
+    font: pygame.font.Font,
+    runs: list[tuple[str, tuple[int, int, int]]],
+) -> pygame.Surface:
+    surfs = [font.render(text, True, color) for text, color in runs]
+    width = max(1, sum(s.get_width() for s in surfs))
+    height = max((s.get_height() for s in surfs), default=font.get_height())
+    out = pygame.Surface((width, height), pygame.SRCALPHA)
+    pen_x = 0
+    for surf in surfs:
+        out.blit(surf, (pen_x, (height - surf.get_height()) // 2))
+        pen_x += surf.get_width()
+    return out
+
+
+def _draw_rulebox_content(screen: pygame.Surface, rules_rect: pygame.Rect) -> None:
+    font = assets.fonts.get("gametext_small") or assets.fonts.get("ui") or pygame.font.SysFont(None, 16)
+    white = (245, 245, 250)
+    blue = BLUE_COLOR
+    green = (80, 220, 120)
+    red = (235, 85, 85)
+
+    icon_sheet = assets.images.get("icons")
+    icon_locked = _slice_strip_cell(icon_sheet, 1, 6)  # cell 1: Locked
+    icon_bad = _slice_strip_cell(icon_sheet, 2, 6)     # cell 2: Bad
+    icon_good = _slice_strip_cell(icon_sheet, 3, 6)    # cell 3: Good
+    icon_plain = _slice_strip_cell(icon_sheet, 4, 6)   # cell 4: plain
+
+    gap_h = max(6, font.get_linesize() // 2)
+    pad_x = 6
+    line_gap = 2
+
+    entries = [
+        ([("GOAL:", blue)], icon_plain, icon_plain),
+        ([("Solve 4 pairs with lowest tally", white)], None, None),
+        None,
+        ([("Spin the bottle for clues: ", blue), (f"{values.INC_SPIN}", red)], None, None),
+        ([("The resulting kiss will be:", white)], None, None),
+        None,
+        ([("GOOD KISS", green), (":", white)], icon_good, None),
+        ([("A potential match (Out of 3)", white)], None, None),
+        None,
+        ([("BAD KISS", red)], icon_bad, None),
+        ([("Not a potential match", white)], None, None),
+        None,
+        ([("Drag portraits in panel to solve:", blue)], None, None),
+        None,
+        ([("If it's NOT a match: ", white), (f"{values.INC_GUESS}", red)], None, None),
+        ([("If it's a match: Pair is locked", white)], None, icon_locked),
+        None,
+        ([("Each round is entirely randomized", white)], None, None),
+        ([("Each character likes 3 others", white)], None, None),
+        ([("But only one is mutual", white)], None, None),
+    ]
+
+    built = []
+    total_h = 0
+    for entry in entries:
+        if entry is None:
+            total_h += gap_h
+            continue
+        runs, left_ico, right_ico = entry
+        text_surf = _render_text_runs(font, runs)
+        row_h = max(
+            text_surf.get_height(),
+            left_ico.get_height() if left_ico is not None else 0,
+            right_ico.get_height() if right_ico is not None else 0,
+        )
+        built.append((text_surf, left_ico, right_ico, row_h))
+        total_h += row_h + line_gap
+    if built:
+        total_h -= line_gap
+
+    cursor_y = rules_rect.centery - total_h // 2
+    entry_idx = 0
+    for entry in entries:
+        if entry is None:
+            cursor_y += gap_h
+            continue
+        text_surf, left_ico, right_ico, row_h = built[entry_idx]
+        entry_idx += 1
+        row_center_y = cursor_y + row_h // 2
+
+        text_rect = text_surf.get_rect(center=(rules_rect.centerx, row_center_y))
+        screen.blit(text_surf, text_rect)
+
+        if left_ico is not None:
+            l_rect = left_ico.get_rect(midright=(text_rect.left - pad_x, row_center_y))
+            screen.blit(left_ico, l_rect)
+        if right_ico is not None:
+            r_rect = right_ico.get_rect(midleft=(text_rect.right + pad_x, row_center_y))
+            screen.blit(right_ico, r_rect)
+
+        cursor_y += row_h + line_gap
+
+
+def _tally_draw(screen: pygame.Surface, game_state) -> None:
+    tally_pos = values.get_coord("tally", (600, 695))
+    center = (int(round(tally_pos[0])), int(round(tally_pos[1])))  # noqa: RUF046
+
+    box_surf = pygame.Surface((160, 44), pygame.SRCALPHA)
+    box_surf.fill((35, 42, 58, 136))
+    screen.blit(box_surf, box_surf.get_rect(center=center))
+
+    font = assets.fonts.get("ui") or pygame.font.SysFont(None, 28)
+    white = (245, 245, 250)
+    red = (235, 85, 85)
+    tally_val = getattr(game_state, "tally", 0)
+
+    label_surf = _render_text_runs(font, [("Tally ", white), (f"{tally_val}", red)])
+    screen.blit(label_surf, label_surf.get_rect(center=center))
+
+def _draw_card_at(screen: pygame.Surface, card, center: tuple[int, int] | None = None) -> None:
+    surf = getattr(card, "surf", None) or getattr(card, "image", None)
+    if surf is None or not hasattr(card, "rect"):
+        return
+    rect = surf.get_rect(center=center) if center is not None else card.rect
+    screen.blit(surf, rect)
+    draw_text(
+        screen,
+        str(getattr(card, "name", "")),
+        (rect.centerx, rect.bottom - 16),
+        font_key="gametext_small",
+        anchor="center",
+    )
+def _draw_card_name_tag_at(screen: pygame.Surface, card, rect: pygame.Rect) -> None:
+        name = getattr(card, "name", None)
+        if not name or rect is None:
+            return
+        draw_text(
+            screen,
+            str(name),
+            (rect.centerx, rect.bottom - 16),
+            font_key="gametext_small",
+            anchor="center",
+        )
+
+
+def _draw_card_name_tag(screen: pygame.Surface, card) -> None:
+        rect = getattr(card, "rect", None)
+        if rect is not None:
+            _draw_card_name_tag_at(screen, card, rect)
+
+
+def _cards_rollin_draw(screen: pygame.Surface, game_state) -> None:
+        revealed = getattr(game_state, "rollin_revealed_ids", None)
+        if not revealed:
+            return
+
+        deck_cards = getattr(getattr(game_state, "deck", None), "deck", {}) or {}
+        active_cid = getattr(game_state, "rollin_card_id", None)
+        center = values.get_coord("center", (600, 414))
+
+        for cid in sorted(revealed):
+            card = deck_cards.get(cid)
+            if card is None:
+                continue
+            surf = getattr(card, "surf", None) or getattr(card, "image", None)
+            if surf is None or not hasattr(card, "rect"):
+                continue
+
+            rect = surf.get_rect(center=center) if cid == active_cid else card.rect
+            screen.blit(surf, rect)
+            _draw_card_name_tag_at(screen, card, rect)
+
+# scene.py -> _cards_rollin_draw() (pseudocode)
+
+
+
 def draw(screen: pygame.Surface, game_state) -> None:
     backdrop = getattr(game_state, "backdrop", None)
     if backdrop is not None:
@@ -1840,73 +2745,90 @@ def draw(screen: pygame.Surface, game_state) -> None:
 
         loscore_x, loscore_y = values.get_coord("loscorebox", (160, 54))
         draw_text(screen, f"{loscore_val}", (loscore_x, loscore_y + 16), font_key="ui")
-        if getattr(game_state, "rules_open", False):
-                    rx, ry = values.get_coord("rulebox", (160, 136))
-
 
     elif game_state.scene_id == 2:
-        splash_surf = assets.images.get("splash")
-        splash_rect = assets.anchors.get("splash")
-        panel_surf = assets.images.get("panel_overlay")
-        panel_rect = assets.anchors.get("panel_overlay")
-        if panel_surf is not None and panel_rect is not None:
-            screen.blit(panel_surf, panel_rect)
-        if splash_surf is not None and splash_rect is not None:
-            screen.blit(splash_surf, splash_rect)
-        panel_slots_draw(screen, game_state)
-        cards_draw(screen, game_state)
-        pointer_spinner(screen, game_state)
-        active_hilite(screen, game_state)
-        draw_text(screen, f"Tally: {getattr(game_state, 'tally', 0)}", "tally", font_key="ui")
+                splash_surf = assets.images.get("splash")
+                splash_rect = assets.anchors.get("splash")
+                panel_surf = assets.images.get("panel_overlay")
+                panel_rect = assets.anchors.get("panel_overlay")
+                if panel_surf is not None and panel_rect is not None:
+                    screen.blit(panel_surf, panel_rect)
+                if splash_surf is not None and splash_rect is not None:
+                    screen.blit(splash_surf, splash_rect)
+                panel_slots_draw(screen, game_state)
+
+                rollin_phase = getattr(game_state, "rollin_phase", None)
+                flow_kind = getattr(game_state, "flow_kind", None)
+
+                if rollin_phase is not None:
+                    _cards_rollin_draw(screen, game_state)
+                else:
+                    cards_draw(screen, game_state)
+
+                spinner_ready = rollin_phase is None and flow_kind != "rollin"
+                if spinner_ready:
+                    pointer_spinner(screen, game_state)
+                    active_hilite(screen, game_state)
+
+                _tally_draw(screen, game_state)
+                _panel_lock_icons_draw(screen, game_state)
 
         ### DEBUG ###
-        if getattr(game_state, "debug", False):
-            debug.debug_panel_solutions(screen, game_state)
-            muck_rect = pygame.Rect(16, 16, 110, 36)
-            pygame.draw.rect(screen, (180, 60, 60), muck_rect, border_radius=6)
-            draw_text(screen, "WIN -> 3", muck_rect.center)
-            # debug.debug_scene2_draw(game_state)
+                if getattr(game_state, "debug", False):
+                    debug.debug_panel_solutions(screen, game_state)
+                    muck_rect = pygame.Rect(16, 16, 110, 36)
+                    pygame.draw.rect(screen, (180, 60, 60), muck_rect, border_radius=6)
+                    draw_text(screen, "WIN -> 3", muck_rect.center)
 
     elif game_state.scene_id == 3:
         splash = getattr(game_state, "splash", None)
         if isinstance(splash, pygame.Surface):
             screen.blit(assets.images["splash"], assets.anchors["splash"])
 
-        draw_text(screen, f"Final Tally: {getattr(game_state, 'tally', 0)}", "text1", font_key="ui")
-
-        if getattr(game_state, "new_record", False):
-            draw_text(screen, "New Low Score!", "text2", font_key="ui")
-
     for btn, state in game_state.buttons.items():
-            button_state(screen, btn, state)
+        button_state(screen, btn, state)
 
     for btn, state in game_state.hud_buttons.items():
-            button_state(screen, btn, state)
+        button_state(screen, btn, state)
 
     if game_state.scene_id == 1 and getattr(game_state, "rules_open", False):
-            rules_rect = None
-            for btn in game_state.buttons:
-                if getattr(btn, "func", None) == FUNC_RULES:
-                    rules_rect = btn.rect
-                    break
+        rules_rect = None
+        for btn in game_state.buttons:
+            if getattr(btn, "func", None) == FUNC_RULES:
+                rules_rect = btn.rect
+                break
 
-            if rules_rect is not None:
-                        rx = rules_rect.centerx
-                        cy = rules_rect.centery
-                        draw_text(
-                            screen,
-                            "abcdefghijklmnopqrstuvwyz",
-                            (rx, cy ),
-                            font_key="gametext_small",
-                            anchor="center",
-                        )
-                        draw_text(
-                            screen,
-                            "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-                            (rx, cy ),
-                            font_key="gametext_small",
-                            anchor="center",
-                        )
+        if rules_rect is not None:
+            _draw_rulebox_content(screen, rules_rect)
+
+    _carousel_draw(screen, game_state)
+    _win_text1_icons_draw(screen, game_state)
+    _kiss_overlays_draw(screen, game_state)
+    # scene.py — draw() (after _carousel_draw / _kiss_overlays_draw)
+    if (
+        getattr(game_state, "scene_id", None) == 2
+        and getattr(game_state, "flow_kind", None) != "rollin"
+        and getattr(game_state, "kiss_phase", None) is None
+    ):
+        from operations import _autosolve_lock
+
+        locked = _autosolve_lock(game_state)
+        was_locked = getattr(game_state, "_autosolve_text_set", False)
+
+        if locked and not was_locked:
+            # Reset carousel lines before populating line N
+            if hasattr(game_state, "carousel_lines"):
+                game_state.carousel_lines.clear()
+            _carousel_set(
+                game_state,
+                "Locked, resolve last pair",
+                "textN",
+                font_key="gametext",
+                color=(245, 245, 250),
+            )
+            game_state._autosolve_text_set = True
+        elif not locked and was_locked:
+            game_state._autosolve_text_set = False
 
 
 # ===== sound_event.py =====
@@ -1937,7 +2859,7 @@ def emit_sfx(game_state, key: str, volume: float | None = None) -> None:
 def init_audio(game_state=None, bgm_volume: float = 0.5, sfx_volume: float = 0.7) -> bool:
     if not pygame.mixer.get_init():
         try:
-            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=256)
         except pygame.error:
             if game_state is not None:
                 game_state.bgm_on = False
@@ -2090,12 +3012,13 @@ NAMES = [
 ]
 
 COORD = {
-    "sfx_button": (1158, 20),
-    "bgm_button": (1174, 20),
+    "sfx_button": (1110, 36),
+    "bgm_button": (1166, 36),
     "loscorebox": (160, 54),
     "rulebox": (160, 136),
     "title_card": (600, 320),
     "center": (600, 414),
+    "pointer": (600, 425),
     "center_button": (600, 670),
     "corner_button": (1037, 725),
 
@@ -2131,9 +3054,9 @@ COORD = {
 TIME = {
 "tick" : 1,
 "beat" : 12,
-"comma" : 30,
-"pause": 45,
-"silence": 90,
+"comma" : 45,
+"pause": 90,
+"silence": 150,
 "debug": 300,
 }
 

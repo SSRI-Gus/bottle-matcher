@@ -25,7 +25,7 @@ def emit_sfx(game_state, key: str, volume: float | None = None) -> None:
 def init_audio(game_state=None, bgm_volume: float = 0.5, sfx_volume: float = 0.7) -> bool:
     if not pygame.mixer.get_init():
         try:
-            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=256)
         except pygame.error:
             if game_state is not None:
                 game_state.bgm_on = False

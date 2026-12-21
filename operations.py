@@ -2,6 +2,7 @@ import random
 
 import pygame
 
+import flow
 import scene
 import sound_event
 import values
@@ -10,6 +11,8 @@ IDX_HOVER = 0
 IDX_CLICKED = 1
 IDX_PRESSED = 2
 IDX_OPEN = 3
+
+##### BUTTONS AND CARDS HELPERS #####
 
 
 def _mark_button_dirty(btn) -> None:
@@ -21,7 +24,7 @@ def _ensure_state_list(mapping: dict, btn, default_pressed: bool = False) -> lis
     if not isinstance(state, list) or len(state) < 4:
         state = [False, False, default_pressed, False]
         mapping[btn] = state
-    btn.state = state
+        btn.state = state
     return state
 
 
@@ -140,7 +143,23 @@ def _snapback_unlocked(game_state) -> None:
             if occupant is not None and not getattr(occupant, "locked", False):
                 row[c_idx] = None
                 _snap_card_home(occupant)
-        _recompute_row_state(panel, r_idx)
+                _recompute_row_state(panel, r_idx)
+
+
+##### POINTER HELPERS #####
+
+_SPIN_DURATION_SEC = 3.0
+_SPIN_TURNS_RANGE = (4, 6)  # full rotations added before landing
+
+
+def _pick_pointer_target(game_state):
+    current_spinner = getattr(game_state, "current_spinner", None)
+    cards = [
+        c
+        for c in _iter_cards(game_state)
+        if not getattr(c, "locked", False) and c is not current_spinner
+    ]
+    return random.choice(cards) if cards else None
 
 
 def _start_pointer_spin(game_state) -> None:
@@ -149,35 +168,52 @@ def _start_pointer_spin(game_state) -> None:
     pointer = getattr(game_state, "pointer", None)
     if pointer is None:
         return
+
+    chosen = _pick_pointer_target(game_state)
+    if chosen is None:
+        return
+
     _snapback_unlocked(game_state)
     game_state.input_locked = True
+
+    start_angle = float(getattr(pointer, "angle", 0.0)) % 360.0
+    target_angle = pointer._angle_to_card(chosen) % 360.0
+    delta_to_target = (target_angle - start_angle) % 360.0
+    turns = random.randint(*_SPIN_TURNS_RANGE)
+    total_delta = turns * 360.0 + delta_to_target
+
     pointer.hovered = False
     pointer.spinning = True
-    pointer.spin_speed = random.uniform(480.0, 720.0)
-    pointer.spin_remaining = random.uniform(1.0, 1.8)
+    pointer.spin_target_card = chosen
+    pointer.spin_duration = _SPIN_DURATION_SEC
+    pointer.spin_remaining = _SPIN_DURATION_SEC
+    pointer.spin_start_angle = start_angle
+    pointer.spin_target_angle = target_angle
+    pointer.spin_total_delta = total_delta
+
     sound_event.emit_sfx(game_state, "pointer")
 
 
 def _resolve_pointer_spin(game_state) -> None:
-    current_spinner = getattr(game_state, "current_spinner", None)
-    cards = [
-        c
-        for c in _iter_cards(game_state)
-        if not getattr(c, "locked", False) and c is not current_spinner
-    ]
-    if not cards:
-        cards = [c for c in _iter_cards(game_state) if c is not current_spinner]
-    if not cards:
-        cards = [c for c in _iter_cards(game_state) if not getattr(c, "locked", False)]
-    if not cards:
-        cards = _iter_cards(game_state)
-    if cards:
-        chosen = random.choice(cards)
-        game_state.pointed_card = chosen
-        game_state.pending_spinner = chosen
-        game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
-        if hasattr(game_state, "timer_hard"):
-            game_state.timer_hard("debug")
+    pointer = getattr(game_state, "pointer", None)
+    chosen = getattr(pointer, "spin_target_card", None) if pointer is not None else None
+    if chosen is None:
+        chosen = _pick_pointer_target(game_state)
+    if chosen is None:
+        game_state.input_locked = False
+        return
+
+    # Lock exact final angle (matches end of ease curve)
+    if pointer is not None:
+        pointer.angle = float(getattr(pointer, "spin_target_angle", pointer.angle)) % 360.0
+        pointer.spin_target_card = None
+
+    game_state.pointed_card = chosen
+    game_state.pending_spinner = chosen
+    game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
+    game_state.input_locked = True
+    game_state.kiss_delay_frames = values.TIME.get("debug", 150)
+
 
 def _autosolve_lock(game_state) -> bool:
     panel = getattr(game_state, "panel", None)
@@ -246,13 +282,16 @@ def _evaluate_pair_row(
                 _sync_card_rect(c_card)
 
         if getattr(game_state, "current_spinner", None) in (card_a, card_b):
-            active_cards = [c for c in _iter_cards(game_state) if not getattr(c, "locked", False)]
-            new_spinner = random.choice(active_cards) if active_cards else None
-            game_state.current_spinner = new_spinner
-            game_state.pending_spinner = None
-            game_state.pointed_card = new_spinner
-            if new_spinner is not None and hasattr(game_state, "timer_soft"):
-                game_state.timer_soft("silence")
+            active_kiss = getattr(game_state, "kiss_phase", None) is not None
+            if not active_kiss and getattr(game_state, "current_spinner", None) in (card_a, card_b):
+                active_cards = [c for c in _iter_cards(game_state) if not getattr(c, "locked", False)]
+                new_spinner = random.choice(active_cards) if active_cards else None
+                game_state.current_spinner = new_spinner
+
+                if new_spinner is not None:
+                    scene._set_spinner_text1(game_state, new_spinner)
+                game_state.pending_spinner = None
+                game_state.pointed_card = new_spinner
 
         sound_event.emit_sfx(game_state, "match")
     else:
@@ -322,6 +361,9 @@ def _update_pointed_card(pos, game_state) -> None:
     game_state.hovered_card = hovered
 
 
+##### PLAYER INPUT HELPERS AND LOGIC ######
+
+
 def _handle_mouse_motion(pos, game_state) -> None:
     card = getattr(game_state, "selected_card", None)
     if card is not None and not getattr(game_state, "input_locked", False):
@@ -331,16 +373,16 @@ def _handle_mouse_motion(pos, game_state) -> None:
         _sync_card_rect(card)
 
     elif game_state.scene_id == 2:
-            _update_pointed_card(pos, game_state)
-            pointer = getattr(game_state, "pointer", None)
-            if pointer is not None:
-                pointer.hovered = (
-                    not getattr(game_state, "input_locked", False)
-                    and not _autosolve_lock(game_state)
-                    and not getattr(pointer, "spinning", False)
-                    and hasattr(pointer, "rect")
-                    and pointer.rect.collidepoint(pos)
-                )
+        _update_pointed_card(pos, game_state)
+        pointer = getattr(game_state, "pointer", None)
+        if pointer is not None:
+            pointer.hovered = (
+                not getattr(game_state, "input_locked", False)
+                and not _autosolve_lock(game_state)
+                and not getattr(pointer, "spinning", False)
+                and hasattr(pointer, "rect")
+                and pointer.rect.collidepoint(pos)
+            )
 
     for btn in list(game_state.buttons.keys()):
         state = _ensure_state_list(game_state.buttons, btn)
@@ -371,6 +413,7 @@ def _trigger_hud_action(btn, state, game_state) -> None:
     func = getattr(btn, "func", None)
     name = getattr(btn, "name", None)
 
+    sound_event.emit_sfx(game_state, "click")
     if func == 4 or name == "sfx":
         sound_event.toggle_sfx(game_state, btn, state)
     elif func == 5 or name in ("music", "bgm"):
@@ -420,7 +463,7 @@ def _execute_button_action(btn, state, game_state) -> None:
         game_state.reset_round()
         scene.load(2, game_state)
 
-    elif func == 4:  # BGM
+    elif func == 4:  # BGM # noqa: SIM114
         _trigger_hud_action(btn, state, game_state)
 
     elif func == 5:  # SFX
@@ -511,36 +554,55 @@ def handle_event(event: pygame.event.Event, game_state) -> None:
 
 
 def _update_timers(dt: float, game_state) -> None:
-    frame_step = max(1, round(dt * game_state.REFERENCE_FPS if hasattr(game_state, "REFERENCE_FPS") else dt * 60.0))
+    frame_step = max(
+        1,
+        round(
+            dt * game_state.REFERENCE_FPS
+            if hasattr(game_state, "REFERENCE_FPS")
+            else dt * 60.0
+        ),
+    )
+
+    flow.step_flows(frame_step, game_state)
+
+    delay_frames = getattr(game_state, "kiss_delay_frames", 0)
+    if delay_frames > 0 and getattr(game_state, "flow_kind", None) != "kiss":
+        rem_delay = max(0, delay_frames - frame_step)
+        game_state.kiss_delay_frames = rem_delay
+        if rem_delay == 0:
+            flow.start_kiss_flow(game_state)
 
     hard_frames = getattr(game_state, "hard_timer_frames", 0)
     if hard_frames > 0:
         game_state.hard_timer_frames = max(0, hard_frames - frame_step)
         if game_state.hard_timer_frames == 0:
             game_state.input_locked = False
-            if getattr(game_state, "hard_timer_sec", 0.0) <= 0.0:
-                pending = getattr(game_state, "pending_spinner", None)
-                if pending is not None:
-                    game_state.current_spinner = pending
-                    game_state.pending_spinner = None
-                game_state.pointed_card = None
+            if getattr(game_state, "kiss_phase", None) is None:  # noqa: SIM102
+                if hard_frames == 0 and getattr(game_state, "hard_timer_sec", 0.0) <= 0.0:
+                    pending = getattr(game_state, "pending_spinner", None)
+                    if pending is not None:
+                        game_state.current_spinner = pending
+                        game_state.pending_spinner = None
+                        game_state.pointed_card = None
 
     if getattr(game_state, "hard_timer_sec", 0.0) > 0.0:
         game_state.hard_timer_sec = max(0.0, game_state.hard_timer_sec - dt)
-        if game_state.hard_timer_sec == 0.0 and getattr(game_state, "hard_timer_frames", 0) == 0:
+        if (
+            game_state.hard_timer_sec == 0.0
+            and getattr(game_state, "hard_timer_frames", 0) == 0
+            and getattr(game_state, "kiss_phase", None) is None
+        ):
             game_state.input_locked = False
             pending = getattr(game_state, "pending_spinner", None)
             if pending is not None:
                 game_state.current_spinner = pending
                 game_state.pending_spinner = None
-            game_state.pointed_card = None
+                game_state.pointed_card = None
 
     soft_frames = getattr(game_state, "soft_timer_frames", 0)
     if soft_frames > 0:
         game_state.soft_timer_frames = max(0, soft_frames - frame_step)
 
-    if getattr(game_state, "hard_timer_sec", 0.0) > 0.0:
-        game_state.hard_timer_sec = max(0.0, game_state.hard_timer_sec - dt)
     if getattr(game_state, "soft_timer_sec", 0.0) > 0.0:
         game_state.soft_timer_sec = max(0.0, game_state.soft_timer_sec - dt)
 
@@ -550,14 +612,18 @@ def update(dt: float, game_state) -> None:
 
     pointer = getattr(game_state, "pointer", None)
     if pointer is not None and getattr(pointer, "spinning", False):
-        speed = getattr(pointer, "spin_speed", 540.0)
-        remaining = getattr(pointer, "spin_remaining", 0.0)
-        pointer.angle = (getattr(pointer, "angle", 0.0) + speed * dt) % 360.0
-        remaining -= dt
+        duration = max(0.001, getattr(pointer, "spin_duration", _SPIN_DURATION_SEC))
+        remaining = max(0.0, getattr(pointer, "spin_remaining", 0.0) - dt)
         pointer.spin_remaining = remaining
+
+        u = 1.0 - (remaining / duration)
+        eased = 1.0 - (1.0 - u) * (1.0 - u)
+        start_angle = getattr(pointer, "spin_start_angle", 0.0)
+        delta = getattr(pointer, "spin_total_delta", 0.0)
+        pointer.angle = (start_angle + delta * eased) % 360.0
+
         if remaining <= 0.0:
             pointer.spinning = False
             pointer.spin_remaining = 0.0
+            pointer.spin_speed = 0.0
             _resolve_pointer_spin(game_state)
-
-    scene.update(dt, game_state)

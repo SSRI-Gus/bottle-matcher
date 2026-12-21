@@ -29,7 +29,15 @@ class GameState:
         self.rules_width = 0
         self.rules_height = 0
         self.assets = {}
-
+        self.text_carousel: list[dict[str, object] | None] = [None, None, None, None]
+        self.text_cursor = 0
+        self.kiss_phase: str | None = None
+        self.kiss_timer_frames: int = 0
+        self.kiss_snapshot: tuple[object, object] = (None, None)
+        self.kiss_hearts: dict[int, int] = {}       # card_id -> 1-based cell index (1..4)
+        self.kiss_lips_cell: int | None = None       # 1-based cell index (1..2) or None
+        self.kiss_good: bool | None = None
+        self.kiss_upgraded: bool = False
         self.hard_timer_sec = 0.0
         self.soft_timer_sec = 0.0
         self.hard_timer_frames = 0
@@ -50,15 +58,18 @@ class GameState:
         self.pointed_card = None
         self.selected_card = None
         self.hovered_card = None
-
+        self.win_icons_active = False
         self.deck = entities.Deck()
         self.panel = entities.Panel(self.deck.pairs)
         self.pointer = entities.Pointer()
         self.pointer.spinning = False
         self.pointer.angle = 0.0
+        self.pointer_visible = False
 
         card_pool = list(self.deck.deck.values())
         self.current_spinner = random.choice(card_pool) if card_pool else None
+        if self.current_spinner is not None and hasattr(self.pointer, "_angle_to_card"):
+                    self.pointer.angle = float(self.pointer._angle_to_card(self.current_spinner)) % 360.0
 
     def reset_round(self):
         self.reset()
