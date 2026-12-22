@@ -43,9 +43,6 @@ def _make_button(
         state = [False, False, True, False]
 
     sprite = assets.slice_button(func, state)
-
-    sprite = assets.slice_button(func, state)
-
     if sprite is None:
             sprite = pygame.Surface((120, 48), pygame.SRCALPHA)
             sprite.fill((80, 90, 110))
@@ -81,7 +78,7 @@ def _read_loscore_value(game_state) -> int:
 
 
 ############ CAROUSEL & TEXT HELPERS ############
-_CAROUSEL_BOX_W = 440
+_CAROUSEL_BOX_W = 332
 _CAROUSEL_BOX_COLOR = (48, 36, 98, 180)  # indigo, ~180 alpha, no border
 _CAROUSEL_PAD_Y = 2
 _CAROUSEL_GAP_Y = 2
@@ -262,6 +259,8 @@ def _win_text1_icons_draw(screen: pygame.Surface, game_state) -> None:
 def load(scene_id, game_state):
     game_state.scene_id = scene_id
     game_state.buttons.clear()
+    game_state.rules_open = False
+    game_state.rolldown_progress = 0.0
     game_state.rolldown_open = False
     _carousel_clear(game_state)
     if scene_id != 3:
@@ -588,7 +587,7 @@ def _draw_rulebox_content(screen: pygame.Surface, rules_rect: pygame.Rect) -> No
         ([("GOAL:", blue)], icon_plain, icon_plain),
         ([("Solve 4 pairs with lowest tally", white)], None, None),
         None,
-        ([("Spin the bottle for clues: ", blue), (f"{values.INC_SPIN}", red)], None, None),
+        ([("Spin the bottle for clues: ", blue), (f"+{values.INC_SPIN}", red)], None, None),
         ([("The resulting kiss will be:", white)], None, None),
         None,
         ([("GOOD KISS", green), (":", white)], icon_good, None),
@@ -599,10 +598,10 @@ def _draw_rulebox_content(screen: pygame.Surface, rules_rect: pygame.Rect) -> No
         None,
         ([("Drag portraits in panel to solve:", blue)], None, None),
         None,
-        ([("If it's NOT a match: ", white), (f"{values.INC_GUESS}", red)], None, None),
+        ([("If it's NOT a match: ", white), (f"+{values.INC_GUESS}", red)], None, None),
         ([("If it's a match: Pair is locked", white)], None, icon_locked),
         None,
-        ([("Each round is entirely randomized", white)], None, None),
+        ([("Each round is fully randomized", white)], None, None),
         ([("Each character likes 3 others", white)], None, None),
         ([("But only one is mutual", white)], None, None),
     ]
@@ -642,7 +641,7 @@ def _draw_rulebox_content(screen: pygame.Surface, rules_rect: pygame.Rect) -> No
             l_rect = left_ico.get_rect(midright=(text_rect.left - pad_x, row_center_y))
             screen.blit(left_ico, l_rect)
         if right_ico is not None:
-            r_rect = right_ico.get_rect(midleft=(text_rect.right + pad_x, row_center_y))
+            r_rect = right_ico.get_rect(midleft=(text_rect.right + pad_x - 6, row_center_y))
             screen.blit(right_ico, r_rect)
 
         cursor_y += row_h + line_gap
@@ -673,7 +672,7 @@ def _draw_card_at(screen: pygame.Surface, card, center: tuple[int, int] | None =
     draw_text(
         screen,
         str(getattr(card, "name", "")),
-        (rect.centerx, rect.bottom - 16),
+        (rect.centerx, rect.bottom -8 ),
         font_key="gametext_small",
         anchor="center",
     )
@@ -684,7 +683,7 @@ def _draw_card_name_tag_at(screen: pygame.Surface, card, rect: pygame.Rect) -> N
         draw_text(
             screen,
             str(name),
-            (rect.centerx, rect.bottom - 16),
+            (rect.centerx, rect.bottom -8 ),
             font_key="gametext_small",
             anchor="center",
         )

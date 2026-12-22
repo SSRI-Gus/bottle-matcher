@@ -12,23 +12,23 @@ _ROLLIN_STEPS = (
     ("welcoming_guests", "comma"),
     *((f"deal_card_{cid}", "beat") for cid in _ROLLIN_CARD_IDS),
     ("spinner_gap", "pause"),
-    ("announce_spinner", "debug"),
+    ("announce_spinner", "pause"),
 )
 
 _KISS_STEPS: tuple[tuple[str, str], ...] = (
-    ("announce_pointed", "debug"),
-    ("kissing_cards", "debug"),
-    ("lips_sfx", "debug"),
-    ("result_gate", "debug"),
-    ("handoff", "debug"),
+    ("announce_pointed", "comma"),
+    ("kissing_cards", "pause"),
+    ("lips_sfx", "silence"),
+    ("result_gate", "pause"),
+    ("handoff", "comma"),
 )
 
 _WIN_ROLL_STEPS: tuple[tuple[str, str], ...] = (
     ("congrats", "silence"),
     ("solved_msg", "comma"),
     ("tally_val", "comma"),
-    ("new_record", "comma"),
-    ("thanks", "beat"),
+    ("new_record", "pause"),
+    ("thanks", "comma"),
 )
 
 _FLOW_STEPS: dict[str, tuple[tuple[str, str], ...]] = {
@@ -139,7 +139,7 @@ def _enter_rollin_step(game_state, phase: str) -> None:
         card = getattr(getattr(game_state, "deck", None), "deck", {}).get(cid)
         name = getattr(card, "name", "")
         sound_event.emit_sfx(game_state, "card")
-        scene._carousel_set(game_state, f"{name}", "textN", font_key="gametext_small", color=white)
+        scene._carousel_set(game_state, f"{name}", "textN", font_key="gametext", color=white)
     elif phase == "announce_spinner":
         game_state.rollin_card_id = None
         spinner = getattr(game_state, "current_spinner", None)
@@ -218,23 +218,23 @@ def _enter_kiss_step(game_state, phase: str) -> None:
         p_name = getattr(pointed, "name", "")
         scene._carousel_set(
             game_state,
-            f"the bottle assigned {p_name}",
+            f"the bottle picks {p_name}",
             "textN",
             color=white,
-            runs=[("the bottle assigned ", white), (p_name, blue)],
+            runs=[("the bottle picks ", white), (p_name, blue)],
         )
     elif phase == "kissing_cards":
         s_name = getattr(spinner, "name", "")
         p_name = getattr(pointed, "name", "")
         scene._carousel_set(
             game_state,
-            f"{s_name} and {p_name} are kissing",
+            f"{s_name} and {p_name} kiss",
             "textN",
             color=white,
-            runs=[(s_name, blue), (" and ", white), (p_name, blue), (" are kissing", white)],
+            runs=[(s_name, blue), (" and ", white), (p_name, blue), (" kiss", white)],
         )
         game_state.kiss_hearts = {
-            cid: 3 for cid in (getattr(spinner, "id", None), getattr(pointed, "id", None)) if cid is not None
+            cid: 4 for cid in (getattr(spinner, "id", None), getattr(pointed, "id", None)) if cid is not None
         }
     elif phase == "lips_sfx":
         sound_event.emit_sfx(game_state, "kissing")
@@ -251,7 +251,7 @@ def _enter_kiss_step(game_state, phase: str) -> None:
         label = "It was a GOOD KISS" if is_good else "It was a BAD KISS"
         color = (80, 220, 120) if is_good else (235, 85, 85)
         scene._carousel_set(game_state, label, "textN", color=color)
-        cell = 4 if is_good else 1
+        cell = 3 if is_good else 2
         game_state.kiss_hearts = {cid: cell for cid in (s_id, p_id) if cid is not None}
     elif phase == "handoff":
         active_spinner = game_state.current_spinner if game_state.kiss_upgraded else pointed

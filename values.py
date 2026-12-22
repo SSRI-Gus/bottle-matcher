@@ -14,7 +14,7 @@ NAMES = [
 ]
 
 COORD = {
-    "sfx_button": (1110, 36),
+    "sfx_button": (1125, 36),
     "bgm_button": (1166, 36),
     "loscorebox": (160, 54),
     "rulebox": (160, 136),
@@ -39,26 +39,21 @@ COORD = {
     "card8": (462, 287),
     "tally": (600, 695),
     "text1": (600, 360),
-    "text2": (600, 390),
-    "text3": (600, 420),
-    "text4": (600, 450),
+    "text2": (600, 400),
+    "text3": (600, 440),
+    "text4": (600, 480),
 
 }
 
-# Access a coordinate directly
-#pos = ANCHORS["center"]
-
-# Or unpack into x and y
-#x, y = ANCHORS["slot_1"]
 
 
 #Pacing event
 TIME = {
 "tick" : 1,
 "beat" : 12,
-"comma" : 45,
-"pause": 90,
-"silence": 150,
+"comma" : 55,
+"pause": 100,
+"silence": 132,
 "debug": 300,
 }
 
@@ -68,7 +63,7 @@ TIME = {
 
 #rules
 INC_SPIN = 1
-INC_GUESS = 2
+INC_GUESS = 5
 
 def get_coord(key: str, fallback: tuple[int, int] = (0, 0)) -> tuple[int, int]:
     return COORD.get(key, fallback)

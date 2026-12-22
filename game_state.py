@@ -12,7 +12,7 @@ REFERENCE_FPS = 60.0
 
 class GameState:
     def __init__(self, loscore_path=DEFAULT_LOSCORE_PATH, debug_path=DEFAULT_DEBUG_PATH):
-        self.debug = True
+        self.debug = False
         self.loscore_path = Path(loscore_path)
         self.debug_path = Path(debug_path)
         self.running = True
@@ -65,6 +65,9 @@ class GameState:
         self.pointer.spinning = False
         self.pointer.angle = 0.0
         self.pointer_visible = False
+        self.rules_open = False
+        self.rolldown_open = False
+        self.rolldown_progress = 0.0
 
         card_pool = list(self.deck.deck.values())
         self.current_spinner = random.choice(card_pool) if card_pool else None

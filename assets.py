@@ -246,7 +246,7 @@ def preload():
 
     audio = {
         "bgm": _load_sound(ASSETS_DIR / "audio" / "bm_bgm.mp3"),
-        "click": _load_sound(ASSETS_DIR / "audio" / "click.ogg"),
+        "click": _load_sound(ASSETS_DIR / "audio" / "bm_click.ogg"),
         "badkiss": _load_sound(ASSETS_DIR / "audio" / "bm_badkiss.ogg"),
         "card": _load_sound(ASSETS_DIR / "audio" / "bm_card.ogg"),
         "goodkiss": _load_sound(ASSETS_DIR / "audio" / "bm_goodkiss.ogg"),

@@ -247,7 +247,7 @@ def preload():
 
     audio = {
         "bgm": _load_sound(ASSETS_DIR / "audio" / "bm_bgm.mp3"),
-        "click": _load_sound(ASSETS_DIR / "audio" / "click.ogg"),
+        "click": _load_sound(ASSETS_DIR / "audio" / "bm_click.ogg"),
         "badkiss": _load_sound(ASSETS_DIR / "audio" / "bm_badkiss.ogg"),
         "card": _load_sound(ASSETS_DIR / "audio" / "bm_card.ogg"),
         "goodkiss": _load_sound(ASSETS_DIR / "audio" / "bm_goodkiss.ogg"),
@@ -734,23 +734,23 @@ _ROLLIN_STEPS = (
     ("welcoming_guests", "comma"),
     *((f"deal_card_{cid}", "beat") for cid in _ROLLIN_CARD_IDS),
     ("spinner_gap", "pause"),
-    ("announce_spinner", "debug"),
+    ("announce_spinner", "pause"),
 )
 
 _KISS_STEPS: tuple[tuple[str, str], ...] = (
-    ("announce_pointed", "debug"),
-    ("kissing_cards", "debug"),
-    ("lips_sfx", "debug"),
-    ("result_gate", "debug"),
-    ("handoff", "debug"),
+    ("announce_pointed", "comma"),
+    ("kissing_cards", "pause"),
+    ("lips_sfx", "silence"),
+    ("result_gate", "pause"),
+    ("handoff", "comma"),
 )
 
 _WIN_ROLL_STEPS: tuple[tuple[str, str], ...] = (
     ("congrats", "silence"),
     ("solved_msg", "comma"),
     ("tally_val", "comma"),
-    ("new_record", "comma"),
-    ("thanks", "beat"),
+    ("new_record", "pause"),
+    ("thanks", "comma"),
 )
 
 _FLOW_STEPS: dict[str, tuple[tuple[str, str], ...]] = {
@@ -861,7 +861,7 @@ def _enter_rollin_step(game_state, phase: str) -> None:
         card = getattr(getattr(game_state, "deck", None), "deck", {}).get(cid)
         name = getattr(card, "name", "")
         sound_event.emit_sfx(game_state, "card")
-        scene._carousel_set(game_state, f"{name}", "textN", font_key="gametext_small", color=white)
+        scene._carousel_set(game_state, f"{name}", "textN", font_key="gametext", color=white)
     elif phase == "announce_spinner":
         game_state.rollin_card_id = None
         spinner = getattr(game_state, "current_spinner", None)
@@ -940,23 +940,23 @@ def _enter_kiss_step(game_state, phase: str) -> None:
         p_name = getattr(pointed, "name", "")
         scene._carousel_set(
             game_state,
-            f"the bottle assigned {p_name}",
+            f"the bottle picks {p_name}",
             "textN",
             color=white,
-            runs=[("the bottle assigned ", white), (p_name, blue)],
+            runs=[("the bottle picks ", white), (p_name, blue)],
         )
     elif phase == "kissing_cards":
         s_name = getattr(spinner, "name", "")
         p_name = getattr(pointed, "name", "")
         scene._carousel_set(
             game_state,
-            f"{s_name} and {p_name} are kissing",
+            f"{s_name} and {p_name} kiss",
             "textN",
             color=white,
-            runs=[(s_name, blue), (" and ", white), (p_name, blue), (" are kissing", white)],
+            runs=[(s_name, blue), (" and ", white), (p_name, blue), (" kiss", white)],
         )
         game_state.kiss_hearts = {
-            cid: 3 for cid in (getattr(spinner, "id", None), getattr(pointed, "id", None)) if cid is not None
+            cid: 4 for cid in (getattr(spinner, "id", None), getattr(pointed, "id", None)) if cid is not None
         }
     elif phase == "lips_sfx":
         sound_event.emit_sfx(game_state, "kissing")
@@ -973,7 +973,7 @@ def _enter_kiss_step(game_state, phase: str) -> None:
         label = "It was a GOOD KISS" if is_good else "It was a BAD KISS"
         color = (80, 220, 120) if is_good else (235, 85, 85)
         scene._carousel_set(game_state, label, "textN", color=color)
-        cell = 4 if is_good else 1
+        cell = 3 if is_good else 2
         game_state.kiss_hearts = {cid: cell for cid in (s_id, p_id) if cid is not None}
     elif phase == "handoff":
         active_spinner = game_state.current_spinner if game_state.kiss_upgraded else pointed
@@ -1106,7 +1106,7 @@ REFERENCE_FPS = 60.0
 
 class GameState:
     def __init__(self, loscore_path=DEFAULT_LOSCORE_PATH, debug_path=DEFAULT_DEBUG_PATH):
-        self.debug = True
+        self.debug = False
         self.loscore_path = Path(loscore_path)
         self.debug_path = Path(debug_path)
         self.running = True
@@ -1159,6 +1159,9 @@ class GameState:
         self.pointer.spinning = False
         self.pointer.angle = 0.0
         self.pointer_visible = False
+        self.rules_open = False
+        self.rolldown_open = False
+        self.rolldown_progress = 0.0
 
         card_pool = list(self.deck.deck.values())
         self.current_spinner = random.choice(card_pool) if card_pool else None
@@ -1414,8 +1417,8 @@ def _snap_card_home(card) -> None:
     if hasattr(card, "snapback"):
         card.snapback()
         return
-    homex = getattr(card, "homex", getattr(card, "rect").centerx)
-    homey = getattr(card, "homey", getattr(card, "rect").centery)
+    homex = getattr(card, "homex", getattr(card, "rect").centerx)  # noqa: B009
+    homey = getattr(card, "homey", getattr(card, "rect").centery)  # noqa: B009
     card.posx = homex
     card.posy = homey
     _sync_card_rect(card)
@@ -1577,7 +1580,7 @@ def _resolve_pointer_spin(game_state) -> None:
     game_state.pending_spinner = chosen
     game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
     game_state.input_locked = True
-    game_state.kiss_delay_frames = values.TIME.get("debug", 150)
+    game_state.kiss_delay_frames = values.TIME.get("silence", 150)
 
 
 def _autosolve_lock(game_state) -> bool:
@@ -1815,26 +1818,28 @@ def _handle_hud_up(pos, game_state) -> bool:
 
 def _execute_button_action(btn, state, game_state) -> None:
     func = getattr(btn, "func", None)
-    sound_event.emit_sfx(game_state, "click")
+
 
     if func == 0:  # Quit
+        sound_event.emit_sfx(game_state, "scene")
         game_state.running = False
 
     elif func == 1:  # Return
+        sound_event.emit_sfx(game_state, "scene")
         game_state.reset_round()
         scene.load(1, game_state)
 
     elif func in (2, 3):  # Play / Replay
+        sound_event.emit_sfx(game_state, "scene")
         game_state.reset_round()
         scene.load(2, game_state)
 
-    elif func == 4:  # BGM # noqa: SIM114
-        _trigger_hud_action(btn, state, game_state)
-
-    elif func == 5:  # SFX
+    elif func == 4 or func == 5:  # BGM #sfx
+        sound_event.emit_sfx(game_state, "click")
         _trigger_hud_action(btn, state, game_state)
 
     elif func == 6 and game_state.scene_id == 1:  # Rules (Scene 1 only)
+        sound_event.emit_sfx(game_state, "click")
         state[IDX_OPEN] = not state[IDX_OPEN]
         game_state.rolldown_open = state[IDX_OPEN]
         game_state.rules_open = state[IDX_OPEN]
@@ -2040,9 +2045,6 @@ def _make_button(
         state = [False, False, True, False]
 
     sprite = assets.slice_button(func, state)
-
-    sprite = assets.slice_button(func, state)
-
     if sprite is None:
             sprite = pygame.Surface((120, 48), pygame.SRCALPHA)
             sprite.fill((80, 90, 110))
@@ -2078,7 +2080,7 @@ def _read_loscore_value(game_state) -> int:
 
 
 ############ CAROUSEL & TEXT HELPERS ############
-_CAROUSEL_BOX_W = 440
+_CAROUSEL_BOX_W = 332
 _CAROUSEL_BOX_COLOR = (48, 36, 98, 180)  # indigo, ~180 alpha, no border
 _CAROUSEL_PAD_Y = 2
 _CAROUSEL_GAP_Y = 2
@@ -2259,6 +2261,8 @@ def _win_text1_icons_draw(screen: pygame.Surface, game_state) -> None:
 def load(scene_id, game_state):
     game_state.scene_id = scene_id
     game_state.buttons.clear()
+    game_state.rules_open = False
+    game_state.rolldown_progress = 0.0
     game_state.rolldown_open = False
     _carousel_clear(game_state)
     if scene_id != 3:
@@ -2585,7 +2589,7 @@ def _draw_rulebox_content(screen: pygame.Surface, rules_rect: pygame.Rect) -> No
         ([("GOAL:", blue)], icon_plain, icon_plain),
         ([("Solve 4 pairs with lowest tally", white)], None, None),
         None,
-        ([("Spin the bottle for clues: ", blue), (f"{values.INC_SPIN}", red)], None, None),
+        ([("Spin the bottle for clues: ", blue), (f"+{values.INC_SPIN}", red)], None, None),
         ([("The resulting kiss will be:", white)], None, None),
         None,
         ([("GOOD KISS", green), (":", white)], icon_good, None),
@@ -2596,10 +2600,10 @@ def _draw_rulebox_content(screen: pygame.Surface, rules_rect: pygame.Rect) -> No
         None,
         ([("Drag portraits in panel to solve:", blue)], None, None),
         None,
-        ([("If it's NOT a match: ", white), (f"{values.INC_GUESS}", red)], None, None),
+        ([("If it's NOT a match: ", white), (f"+{values.INC_GUESS}", red)], None, None),
         ([("If it's a match: Pair is locked", white)], None, icon_locked),
         None,
-        ([("Each round is entirely randomized", white)], None, None),
+        ([("Each round is fully randomized", white)], None, None),
         ([("Each character likes 3 others", white)], None, None),
         ([("But only one is mutual", white)], None, None),
     ]
@@ -2639,7 +2643,7 @@ def _draw_rulebox_content(screen: pygame.Surface, rules_rect: pygame.Rect) -> No
             l_rect = left_ico.get_rect(midright=(text_rect.left - pad_x, row_center_y))
             screen.blit(left_ico, l_rect)
         if right_ico is not None:
-            r_rect = right_ico.get_rect(midleft=(text_rect.right + pad_x, row_center_y))
+            r_rect = right_ico.get_rect(midleft=(text_rect.right + pad_x - 6, row_center_y))
             screen.blit(right_ico, r_rect)
 
         cursor_y += row_h + line_gap
@@ -2670,7 +2674,7 @@ def _draw_card_at(screen: pygame.Surface, card, center: tuple[int, int] | None =
     draw_text(
         screen,
         str(getattr(card, "name", "")),
-        (rect.centerx, rect.bottom - 16),
+        (rect.centerx, rect.bottom -8 ),
         font_key="gametext_small",
         anchor="center",
     )
@@ -2681,7 +2685,7 @@ def _draw_card_name_tag_at(screen: pygame.Surface, card, rect: pygame.Rect) -> N
         draw_text(
             screen,
             str(name),
-            (rect.centerx, rect.bottom - 16),
+            (rect.centerx, rect.bottom -8 ),
             font_key="gametext_small",
             anchor="center",
         )
@@ -3012,7 +3016,7 @@ NAMES = [
 ]
 
 COORD = {
-    "sfx_button": (1110, 36),
+    "sfx_button": (1125, 36),
     "bgm_button": (1166, 36),
     "loscorebox": (160, 54),
     "rulebox": (160, 136),
@@ -3037,26 +3041,21 @@ COORD = {
     "card8": (462, 287),
     "tally": (600, 695),
     "text1": (600, 360),
-    "text2": (600, 390),
-    "text3": (600, 420),
-    "text4": (600, 450),
+    "text2": (600, 400),
+    "text3": (600, 440),
+    "text4": (600, 480),
 
 }
 
-# Access a coordinate directly
-#pos = ANCHORS["center"]
-
-# Or unpack into x and y
-#x, y = ANCHORS["slot_1"]
 
 
 #Pacing event
 TIME = {
 "tick" : 1,
 "beat" : 12,
-"comma" : 45,
-"pause": 90,
-"silence": 150,
+"comma" : 55,
+"pause": 100,
+"silence": 132,
 "debug": 300,
 }
 
@@ -3066,7 +3065,7 @@ TIME = {
 
 #rules
 INC_SPIN = 1
-INC_GUESS = 2
+INC_GUESS = 5
 
 def get_coord(key: str, fallback: tuple[int, int] = (0, 0)) -> tuple[int, int]:
     return COORD.get(key, fallback)

@@ -49,8 +49,8 @@ def _snap_card_home(card) -> None:
     if hasattr(card, "snapback"):
         card.snapback()
         return
-    homex = getattr(card, "homex", getattr(card, "rect").centerx)
-    homey = getattr(card, "homey", getattr(card, "rect").centery)
+    homex = getattr(card, "homex", getattr(card, "rect").centerx)  # noqa: B009
+    homey = getattr(card, "homey", getattr(card, "rect").centery)  # noqa: B009
     card.posx = homex
     card.posy = homey
     _sync_card_rect(card)
@@ -212,7 +212,7 @@ def _resolve_pointer_spin(game_state) -> None:
     game_state.pending_spinner = chosen
     game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
     game_state.input_locked = True
-    game_state.kiss_delay_frames = values.TIME.get("debug", 150)
+    game_state.kiss_delay_frames = values.TIME.get("silence", 150)
 
 
 def _autosolve_lock(game_state) -> bool:
@@ -450,26 +450,28 @@ def _handle_hud_up(pos, game_state) -> bool:
 
 def _execute_button_action(btn, state, game_state) -> None:
     func = getattr(btn, "func", None)
-    sound_event.emit_sfx(game_state, "click")
+
 
     if func == 0:  # Quit
+        sound_event.emit_sfx(game_state, "scene")
         game_state.running = False
 
     elif func == 1:  # Return
+        sound_event.emit_sfx(game_state, "scene")
         game_state.reset_round()
         scene.load(1, game_state)
 
     elif func in (2, 3):  # Play / Replay
+        sound_event.emit_sfx(game_state, "scene")
         game_state.reset_round()
         scene.load(2, game_state)
 
-    elif func == 4:  # BGM # noqa: SIM114
-        _trigger_hud_action(btn, state, game_state)
-
-    elif func == 5:  # SFX
+    elif func == 4 or func == 5:  # BGM #sfx
+        sound_event.emit_sfx(game_state, "click")
         _trigger_hud_action(btn, state, game_state)
 
     elif func == 6 and game_state.scene_id == 1:  # Rules (Scene 1 only)
+        sound_event.emit_sfx(game_state, "click")
         state[IDX_OPEN] = not state[IDX_OPEN]
         game_state.rolldown_open = state[IDX_OPEN]
         game_state.rules_open = state[IDX_OPEN]
