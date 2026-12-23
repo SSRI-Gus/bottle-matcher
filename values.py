@@ -63,7 +63,7 @@ TIME = {
 
 #rules
 INC_SPIN = 1
-INC_GUESS = 5
+INC_GUESS = 6
 
 def get_coord(key: str, fallback: tuple[int, int] = (0, 0)) -> tuple[int, int]:
     return COORD.get(key, fallback)

@@ -296,9 +296,6 @@ def _finish_kiss(game_state) -> None:
 
 def _enter_win_roll_step(game_state, phase: str) -> None:
 
-
-
-
     white = (245, 245, 250)
     blue = scene.BLUE_COLOR
     gold = scene.GOLD_COLOR
@@ -315,7 +312,7 @@ def _enter_win_roll_step(game_state, phase: str) -> None:
     elif phase == "solved_msg":
         scene._carousel_set(
             game_state,
-            "All matches solved with a Tally of:",
+            "Puzzle solved with tally:",
             "textN",
             font_key="gametext",
             color=white,
@@ -346,7 +343,7 @@ def _enter_win_roll_step(game_state, phase: str) -> None:
             "Thank you for playing!",
             "textN",
             font_key="ui",
-            color=white,
+            color=gold,
         )
 
 

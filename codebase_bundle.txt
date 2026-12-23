@@ -1018,9 +1018,6 @@ def _finish_kiss(game_state) -> None:
 
 def _enter_win_roll_step(game_state, phase: str) -> None:
 
-
-
-
     white = (245, 245, 250)
     blue = scene.BLUE_COLOR
     gold = scene.GOLD_COLOR
@@ -1037,7 +1034,7 @@ def _enter_win_roll_step(game_state, phase: str) -> None:
     elif phase == "solved_msg":
         scene._carousel_set(
             game_state,
-            "All matches solved with a Tally of:",
+            "Puzzle solved with tally:",
             "textN",
             font_key="gametext",
             color=white,
@@ -1068,7 +1065,7 @@ def _enter_win_roll_step(game_state, phase: str) -> None:
             "Thank you for playing!",
             "textN",
             font_key="ui",
-            color=white,
+            color=gold,
         )
 
 
@@ -1578,7 +1575,8 @@ def _resolve_pointer_spin(game_state) -> None:
 
     game_state.pointed_card = chosen
     game_state.pending_spinner = chosen
-    game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
+    if game_state.tally < 99:
+        game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
     game_state.input_locked = True
     game_state.kiss_delay_frames = values.TIME.get("silence", 150)
 
@@ -1663,7 +1661,9 @@ def _evaluate_pair_row(
 
         sound_event.emit_sfx(game_state, "match")
     else:
-        game_state.tally = getattr(game_state, "tally", 0) + values.INC_GUESS
+        if game_state.tally < 99:
+            game_state.tally = getattr(game_state, "tally", 0) + values.INC_GUESS
+            game_state.tally = min(game_state.tally, 99)
         row[0] = None
         row[1] = None
         panel.states[r_idx] = 0
@@ -2863,7 +2863,7 @@ def emit_sfx(game_state, key: str, volume: float | None = None) -> None:
 def init_audio(game_state=None, bgm_volume: float = 0.5, sfx_volume: float = 0.7) -> bool:
     if not pygame.mixer.get_init():
         try:
-            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=256)
+            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
         except pygame.error:
             if game_state is not None:
                 game_state.bgm_on = False
@@ -3065,7 +3065,7 @@ TIME = {
 
 #rules
 INC_SPIN = 1
-INC_GUESS = 5
+INC_GUESS = 6
 
 def get_coord(key: str, fallback: tuple[int, int] = (0, 0)) -> tuple[int, int]:
     return COORD.get(key, fallback)

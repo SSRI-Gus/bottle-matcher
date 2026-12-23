@@ -210,7 +210,8 @@ def _resolve_pointer_spin(game_state) -> None:
 
     game_state.pointed_card = chosen
     game_state.pending_spinner = chosen
-    game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
+    if game_state.tally < 99:
+        game_state.tally = getattr(game_state, "tally", 0) + values.INC_SPIN
     game_state.input_locked = True
     game_state.kiss_delay_frames = values.TIME.get("silence", 150)
 
@@ -295,7 +296,9 @@ def _evaluate_pair_row(
 
         sound_event.emit_sfx(game_state, "match")
     else:
-        game_state.tally = getattr(game_state, "tally", 0) + values.INC_GUESS
+        if game_state.tally < 99:
+            game_state.tally = getattr(game_state, "tally", 0) + values.INC_GUESS
+            game_state.tally = min(game_state.tally, 99)
         row[0] = None
         row[1] = None
         panel.states[r_idx] = 0
